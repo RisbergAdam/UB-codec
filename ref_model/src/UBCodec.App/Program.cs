@@ -1,5 +1,7 @@
 using UBCodec.Core.Encoder;
+using UBCodec.Core.Encoder.ImageTransform;
 using UBCodec.Core.Utils;
+using static UBCodec.Core.Utils.EncoderLog;
 using static UBCodec.Core.Utils.ImageUtils;
 
 Main(); return;
@@ -11,7 +13,7 @@ void Main()
         BlockSize = 16,
         ReferenceBlockPadding = 4,
         MotionEstimator = new NoopMotionEstimator(),
-        DCT = new DctInt1Transform(),
+        DCT = new DCTMatrix(),
         Coder = new GolombRiceCoder
         {
             GolombM = 32
@@ -33,7 +35,7 @@ void Main()
     {
         TimeExec("iteration", () =>
         {
-            Console.WriteLine($"Encoding frame {i}...");
+            Info($"Encoding frame {i}...");
             var currFrame = TimeExec("Read frame", () =>
             {
                 return BlockResize(ReadPng(GetFramePath(i)), config.BlockSize);
@@ -59,5 +61,5 @@ void Main()
         });
     }
 
-    Console.WriteLine("Done!");
+    Info("Done!");
 }

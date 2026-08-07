@@ -20,7 +20,7 @@ public class MotionEstimationTest
         var smallRegion = SubpixelSampler.Crop(bigRegion, 14.5f, 17f, 32);
         
         var estimator1 = new IntegerMotionRef();
-        var estimator2 = new SubPixelMotionRef(new DiamondMotionVec());
+        var estimator2 = new SubPixelMotionRef { Estimator = new DiamondMotionVec2() };
         
         Console.WriteLine(estimator1.Estimate(bigRegion.LBuffer, smallRegion.LBuffer));
         Console.WriteLine(estimator2.Estimate(bigRegion.LBuffer, smallRegion.LBuffer));
@@ -55,7 +55,7 @@ public class MotionEstimationTest
         var template = new Span2D<byte>(templateBuffer);
 
         var refEstimate = new IntegerMotionRef().Estimate(source, template);
-        var vecEstimate = new DiamondMotionVec().Estimate(source, template);
+        var vecEstimate = new DiamondMotionVec2().Estimate(source, template);
 
         // Exhaustive ref finds the exact offset (SAD = 0 there).
         Assert.That(refEstimate.X, Is.EqualTo(offX));

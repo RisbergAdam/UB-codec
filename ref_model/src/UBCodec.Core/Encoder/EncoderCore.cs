@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
+using CommunityToolkit.HighPerformance;
+using UBCodec.Core.Encoder.ImageTransform;
 using UBCodec.Core.Encoder.MotionEstimation;
 using UBCodec.Core.Encoder.Sampling;
 using UBCodec.Core.Utils;
@@ -9,7 +11,15 @@ namespace UBCodec.Core.Encoder;
 
 public class CodecConfig
 {
-    public int Quality { get; set; } = 1; // 1 - 64
+    public int InterQuality { get; set; } = 1;
+    
+    public int IntraQuality { get; set; } = 1;
+    
+    public int IntraRefreshColumns { get;  set; } = 1;
+    
+    public int UVDownsample { get; set; } = 2;
+
+    public int QuantDropoff { get; set; } = 2;
     
     public int BlockSize { get; set; }
     
@@ -17,31 +27,29 @@ public class CodecConfig
 
     public IMotionEstimator MotionEstimator { get; set; }
     
-    public ITransform DCT { get; set; }
+    public ITransform8X8 DCT { get; set; }
     
     public ICoder Coder { get; set; }
-
-    public int UVDownsample { get; set; } = 2;
     
     public bool EstimateMotion { get;  set; } = true;
     
-    public bool IntraRefresh { get;  set; } = true;
-    
     public LogLevel LogLevel { get; set; } = LogLevel.Info;
+
+    public FlameRecorder FlameRecorder { get; set; } = new();
 }
 
 public class EncoderCore(CodecConfig config)
 {
-    private byte[,] _YBufferPrev;
-    private byte[,] _CoBufferPrev;
-    private byte[,] _CgBufferPrev;
+    private byte[,] _YBufferPrev = new byte[0,0];
+    private byte[,] _CoBufferPrev = new byte[0,0];
+    private byte[,] _CgBufferPrev = new byte[0,0];
     
-    private byte[,] _YBuffer;
-    private byte[,] _CoBuffer;
-    private byte[,] _CgBuffer;
+    private byte[,] _YBuffer = new byte[0,0];
+    private byte[,] _CoBuffer = new byte[0,0];
+    private byte[,] _CgBuffer = new byte[0,0];
     
-    private byte[,] _workmem1;
-    private int[,] _workmem2;
+    private byte[,] _workmem1 = new byte[0,0];
+    private int[,] _workmem2 = new int[0,0];
     
     private Rectangle _region;
 
@@ -74,66 +82,107 @@ public class EncoderCore(CodecConfig config)
     
     public void LoadBlock(PlanarImage prev, PlanarImage curr, Rectangle region)
     {
+        using var _ = config.FlameRecorder.Scope("encoder_loadBlock");
+        
         _region = region;
         _rows = curr.Height / _region.Height;
         _cols = curr.Width / _region.Width;
 
         var searchWindowSize = config.BlockSize + config.ReferenceBlockPadding * 2;
         var blockSize = config.BlockSize;
-        
-        _YBufferPrev = new byte[searchWindowSize, searchWindowSize];
-        _CoBufferPrev = new byte[searchWindowSize/config.UVDownsample, searchWindowSize/config.UVDownsample];
-        _CgBufferPrev = new byte[searchWindowSize/config.UVDownsample, searchWindowSize/config.UVDownsample];
-        
-        _YBuffer = new byte[blockSize, blockSize];
-        _CgBuffer = new byte[blockSize/config.UVDownsample, blockSize/config.UVDownsample];
-        _CoBuffer = new byte[blockSize/config.UVDownsample, blockSize/config.UVDownsample];
-        
-        _workmem1 =  new byte[blockSize, blockSize];
-        _workmem2 =  new int[blockSize, blockSize];
-        
         var D = config.UVDownsample;
+        var chromaBlockSize = blockSize / D;
+        var chromaWindowSize = searchWindowSize / D;
+        
+        EnsureBuffer(ref _YBuffer, blockSize);
+        EnsureBuffer(ref _CoBuffer, chromaBlockSize);
+        EnsureBuffer(ref _CgBuffer, chromaBlockSize);
+        EnsureBuffer(ref _YBufferPrev, searchWindowSize);
+        EnsureBuffer(ref _CoBufferPrev, chromaWindowSize);
+        EnsureBuffer(ref _CgBufferPrev, chromaWindowSize);
+        EnsureBuffer(ref _workmem1, blockSize);
+        EnsureBuffer(ref _workmem2, blockSize);
 
-        for (var y = 0; y < blockSize; y++)
         for (var x = 0; x < blockSize; x++)
+            CopyRun(curr.LBuffer, (region.X + x) * curr.Height + region.Y, _YBuffer, x * blockSize, blockSize);
+        
+        var chromaRegionX = region.X / D;
+        var chromaRegionY = region.Y / D;
+        var chromaHeight = curr.Height / D;
+        for (var x = 0; x < chromaBlockSize; x++)
         {
-            var sx = region.X + x;
-            var sy = region.Y + y;
-            _YBuffer[x, y] = curr.LetL(sx, sy);
-        }
-
-        for (var y = 0; y < blockSize / D; y++)
-        for (var x = 0; x < blockSize / D; x++)
-        {
-            var sx = region.X / D + x;
-            var sy = region.Y / D + y;
-            _CoBuffer[x, y] = curr.GetC1(sx, sy);
-            _CgBuffer[x, y] = curr.GetC2(sx, sy);
+            var srcIdx = (chromaRegionX + x) * chromaHeight + chromaRegionY;
+            var dstIdx = x * chromaBlockSize;
+            CopyRun(curr.C1Buffer, srcIdx, _CoBuffer, dstIdx, chromaBlockSize);
+            CopyRun(curr.C2Buffer, srcIdx, _CgBuffer, dstIdx, chromaBlockSize);
         }
         
-        for (var y = 0; y < searchWindowSize; y++)
-        for (var x = 0; x < searchWindowSize; x++)
+        // prev search windows may extend past the frame border; use the fast copy
+        // only when the whole window is in bounds, else clamp per-pixel like before.
+        var winLeft = region.X - config.ReferenceBlockPadding;
+        var winTop = region.Y - config.ReferenceBlockPadding;
+        if (winLeft >= 0 && winTop >= 0 &&
+            winLeft + searchWindowSize <= curr.Width && winTop + searchWindowSize <= curr.Height)
         {
-            var sx = region.X - config.ReferenceBlockPadding + x;
-            var sy = region.Y - config.ReferenceBlockPadding + y;
-            _YBufferPrev[x, y] = prev.LetL(sx, sy);
+            for (var x = 0; x < searchWindowSize; x++)
+                CopyRun(prev.LBuffer, (winLeft + x) * prev.Height + winTop, _YBufferPrev, x * searchWindowSize, searchWindowSize);
+        }
+        else
+        {
+            for (var y = 0; y < searchWindowSize; y++)
+            for (var x = 0; x < searchWindowSize; x++)
+                _YBufferPrev[x, y] = prev.LetL(winLeft + x, winTop + y);
         }
 
-        for (var y = 0; y < searchWindowSize / D; y++)
-        for (var x = 0; x < searchWindowSize / D; x++)
+        var chromaWinLeft = winLeft / D;
+        var chromaWinTop = winTop / D;
+        var chromaPrevWidth = prev.Width / D;
+        var chromaPrevHeight = prev.Height / D;
+        if (chromaWinLeft >= 0 && chromaWinTop >= 0 &&
+            chromaWinLeft + chromaWindowSize <= chromaPrevWidth &&
+            chromaWinTop + chromaWindowSize <= chromaPrevHeight)
         {
-            var sx = (region.X - config.ReferenceBlockPadding) / D + x;
-            var sy = (region.Y - config.ReferenceBlockPadding) / D + y;
-            _CoBufferPrev[x, y] = prev.GetC1(sx, sy);
-            _CgBufferPrev[x, y] = prev.GetC2(sx, sy);
+            for (var x = 0; x < chromaWindowSize; x++)
+            {
+                var srcIdx = (chromaWinLeft + x) * chromaPrevHeight + chromaWinTop;
+                var dstIdx = x * chromaWindowSize;
+                CopyRun(prev.C1Buffer, srcIdx, _CoBufferPrev, dstIdx, chromaWindowSize);
+                CopyRun(prev.C2Buffer, srcIdx, _CgBufferPrev, dstIdx, chromaWindowSize);
+            }
         }
+        else
+        {
+            for (var y = 0; y < chromaWindowSize; y++)
+            for (var x = 0; x < chromaWindowSize; x++)
+            {
+                _CoBufferPrev[x, y] = prev.GetC1(chromaWinLeft + x, chromaWinTop + y);
+                _CgBufferPrev[x, y] = prev.GetC2(chromaWinLeft + x, chromaWinTop + y);
+            }
+        }
+    }
+
+    private static void EnsureBuffer(ref byte[,] buf, int size)
+    {
+        if (buf.GetLength(0) != size || buf.GetLength(1) != size)
+            buf = new byte[size, size];
+    }
+
+    private static void EnsureBuffer(ref int[,] buf, int size)
+    {
+        if (buf.GetLength(0) != size || buf.GetLength(1) != size)
+            buf = new int[size, size];
+    }
+
+    private static void CopyRun(byte[,] src, int srcIdx, byte[,] dst, int dstIdx, int len)
+    {
+        Array.Copy(src, srcIdx, dst, dstIdx, len);
     }
 
     private bool IsIntraRefresh(int frameSeq)
     {
-        if (!config.IntraRefresh) return false;
+        if (config.IntraRefreshColumns <= 0) return false;
         
-        int colStep = 2;
+        int colStep = config.IntraRefreshColumns;
         var currCol = (_region.X / _region.Width) / colStep;
         var numGroups = (_cols + colStep - 1) / colStep;
         return currCol == (frameSeq % numGroups);
@@ -141,6 +190,8 @@ public class EncoderCore(CodecConfig config)
     
     public void Encode(ByteStreamWriter byteStream, int frameSeq)
     {
+        using var _ = config.FlameRecorder.Scope("encoder_encodeBlock");
+        
         Info($"==== Starting Encode {frameSeq} ====");
         var blockMotion = config.EstimateMotion
             ? config.MotionEstimator.Estimate(_YBufferPrev, _YBuffer)
@@ -159,7 +210,7 @@ public class EncoderCore(CodecConfig config)
         
         // Y-channel
         ComputeResidual(_YBuffer, _YBufferPrev, 1, blockMotion, output: _workmem1, intraRefresh);
-        config.DCT.TransformForward(config.BlockSize, _workmem1, output: _workmem2);
+        Forward(config.BlockSize, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize, _workmem2, intraRefresh, false);
         Debug("Coding Y");
         config.Coder.Encode(config.BlockSize, _workmem2, output: bitlist);
@@ -167,7 +218,7 @@ public class EncoderCore(CodecConfig config)
         
         // Co-channel
         ComputeResidual(_CoBuffer, _CoBufferPrev, config.UVDownsample, blockMotion, output: _workmem1, intraRefresh);
-        config.DCT.TransformForward(config.BlockSize/config.UVDownsample, _workmem1, output: _workmem2);
+        Forward(config.BlockSize/config.UVDownsample, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true);
         Debug("Coding Co");
         config.Coder.Encode(config.BlockSize/config.UVDownsample, _workmem2, output: bitlist);
@@ -175,13 +226,16 @@ public class EncoderCore(CodecConfig config)
         
         // Cg-channel
         ComputeResidual(_CgBuffer, _CgBufferPrev, config.UVDownsample, blockMotion, output: _workmem1, intraRefresh);
-        config.DCT.TransformForward(config.BlockSize/config.UVDownsample, _workmem1, output: _workmem2);
+        Forward(config.BlockSize/config.UVDownsample, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true);
         Debug("Coding Cg");
         config.Coder.Encode(config.BlockSize/config.UVDownsample, _workmem2, output: bitlist);
 
         byteStream.SetRegion("BLOCK_DATA");
-        byteStream.WriteBitArray(bitlist.GetArray(), small:true);
+        using (config.FlameRecorder.Scope("encoder_writeBitArray"))
+        {
+            byteStream.WriteBitArray(bitlist.GetArray(), small:false);
+        }
     }
 
     public void Decode(ByteStreamReader byteStream, PlanarImage prev, PlanarImage curr, int frameSeq)
@@ -190,24 +244,24 @@ public class EncoderCore(CodecConfig config)
         LoadBlock(prev, curr, region);
         var intraRefresh = IsIntraRefresh(frameSeq);
 
-        var bits = BitList.FromArray(byteStream.ReadBitArray(small:true));
+        var bits = BitList.FromArray(byteStream.ReadBitArray(small:false));
         
         // Y-channel
         config.Coder.Decode(config.BlockSize, bits, _workmem2);
         QuantizeCoefficients(config.BlockSize, _workmem2, intraRefresh, false, inverse:true);
-        config.DCT.TransformInverse(config.BlockSize, _workmem2, output: _workmem1);
+        Inverse(config.BlockSize, _workmem2, _workmem1);
         ApplyResidual(_YBufferPrev, _YBuffer, 1, blockMotion, intraRefresh);
         
         // Co-channel
         config.Coder.Decode(config.BlockSize/config.UVDownsample, bits, _workmem2);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true, inverse:true);
-        config.DCT.TransformInverse(config.BlockSize/config.UVDownsample, _workmem2, output: _workmem1);
+        Inverse(config.BlockSize/config.UVDownsample, _workmem2, _workmem1);
         ApplyResidual(_CoBufferPrev, _CoBuffer, config.UVDownsample, blockMotion, intraRefresh);
         
         // Cg-channel
         config.Coder.Decode(config.BlockSize/config.UVDownsample, bits, _workmem2);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true, inverse:true);
-        config.DCT.TransformInverse(config.BlockSize/config.UVDownsample, _workmem2, output: _workmem1);
+        Inverse(config.BlockSize/config.UVDownsample, _workmem2, _workmem1);
         ApplyResidual(_CgBufferPrev, _CgBuffer, config.UVDownsample, blockMotion, intraRefresh);
 
         StoreBlock(curr);
@@ -215,6 +269,7 @@ public class EncoderCore(CodecConfig config)
 
     private void StoreBlock(PlanarImage target)
     {
+        using var _ = config.FlameRecorder.Scope("encoder_storeBlock");
         var D = config.UVDownsample;
 
         for (var y = 0; y < config.BlockSize; y++)
@@ -271,41 +326,53 @@ public class EncoderCore(CodecConfig config)
 
     private void ComputeResidual(byte[,] block, byte[,] blockPrev, int downsample, EstimatedMotion blockMotion, byte[,] output, bool intraRefresh)
     {
+        using var _ = config.FlameRecorder.Scope();
+        
         var blockSize = block.GetLength(0);
-        blockPrev = SubpixelSampler.Crop(blockPrev, 
-            blockMotion.X / (float)downsample, 
-            blockMotion.Y / (float)downsample,
-            blockSize);
-        
-        var sad = 0;
-        
-        for (var y = 0; y < blockSize; y++)
-        for (var x = 0; x < blockSize; x++)
+        using (config.FlameRecorder.Scope("Crop"))
         {
-            if (intraRefresh)
+            blockPrev = SubpixelSampler.Crop(blockPrev, 
+                blockMotion.X / (float)downsample, 
+                blockMotion.Y / (float)downsample,
+                blockSize);
+        }
+        
+        // var sad = 0;
+        
+        using (config.FlameRecorder.Scope("ComputeResidual_Diff"))
+        {
+            for (var y = 0; y < blockSize; y++)
+            for (var x = 0; x < blockSize; x++)
             {
-                output[x, y] = block[x, y];
-            }
-            else
-            {
-                var currValue =  block[x, y];
-                var prevValue = blockPrev[x, y];
-                var residual = currValue - prevValue;
-                sad += Math.Abs(residual);
-                output[x, y] = MathUtils.BClamp(residual + 127);
+                if (intraRefresh)
+                {
+                    output[x, y] = block[x, y];
+                }
+                else
+                {
+                    var currValue =  block[x, y];
+                    var prevValue = blockPrev[x, y];
+                    var residual = currValue - prevValue;
+                    // sad += Math.Abs(residual);
+                    output[x, y] = MathUtils.BClamp(residual + 127);
+                }
             }
         }
         
-        Debug($"residual SAD: {sad}");
+        // Debug($"residual SAD: {sad}");
     }
 
     private void ApplyResidual(byte[,] blockPrev, byte[,] block, int downsample, EstimatedMotion blockMotion, bool intraRefresh)
     {
+        using var _ = config.FlameRecorder.Scope();
         var blockSize = block.GetLength(0);
-        blockPrev = SubpixelSampler.Crop(blockPrev, 
-            blockMotion.X / (float)downsample, 
-            blockMotion.Y / (float)downsample,
-            blockSize);
+        using (config.FlameRecorder.Scope("Crop"))
+        {
+            blockPrev = SubpixelSampler.Crop(blockPrev, 
+                blockMotion.X / (float)downsample, 
+                blockMotion.Y / (float)downsample,
+                blockSize);
+        }
         
         for (var y = 0; y < blockSize; y++)
         for (var x = 0; x < blockSize; x++)
@@ -323,11 +390,37 @@ public class EncoderCore(CodecConfig config)
         }
     }
     
+    private void Forward(int blockSize, byte[,] input, int[,] output)
+    {
+        using var _ = config.FlameRecorder.Scope("encoder_dctForward");
+        var subBlocks = blockSize / 8;
+        for (var yb = 0; yb < subBlocks; yb++)
+        for (var xb = 0; xb < subBlocks; xb++)
+        {
+            var inp = input.AsSpan2D().Slice(xb * 8, yb * 8, 8, 8);
+            var outp = output.AsSpan2D().Slice(xb * 8, yb * 8, 8, 8);
+            config.DCT.Forward(inp, outp);
+        }
+    }
+
+    private void Inverse(int blockSize, int[,] input, byte[,] output)
+    {
+        using var _ = config.FlameRecorder.Scope("encoder_dctInverse");
+        var subBlocks = blockSize / 8;
+        for (var yb = 0; yb < subBlocks; yb++)
+        for (var xb = 0; xb < subBlocks; xb++)
+        {
+            var inp = input.AsSpan2D().Slice(xb * 8, yb * 8, 8, 8);
+            var outp = output.AsSpan2D().Slice(xb * 8, yb * 8, 8, 8);
+            config.DCT.Inverse(inp, outp);
+        }
+    }
+
     private void QuantizeCoefficients(int blockSize, int[,] workmem, bool intraRefresh, bool isChroma, bool inverse = false)
     {
-        // var Q = intraRefresh ? QIntra : QInter;
+        using var _ = config.FlameRecorder.Scope();
         var Q = QIntra;
-        var multiplier = intraRefresh ? 1 : 4;
+        var quality = intraRefresh ? config.IntraQuality : config.InterQuality;
         
         var subBlocks = blockSize / 8;
         
@@ -337,7 +430,7 @@ public class EncoderCore(CodecConfig config)
             for (var y = 0; y < 8; y++)
             for (var x = 0; x < 8; x++)
             {
-                int q = Math.Max(1, Q[x, y] * multiplier / config.Quality);
+                int q = Math.Max(1, Q[x, y] * 3 / quality);
                 
                 if (inverse)
                 {
@@ -346,7 +439,7 @@ public class EncoderCore(CodecConfig config)
                 else
                 {
                     workmem[x + 8*xb, y + 8*yb] /= q;
-                    if (Math.Abs(workmem[x + 8 * xb, y + 8 * yb]) <= 2)
+                    if (Math.Abs(workmem[x + 8 * xb, y + 8 * yb]) <= config.QuantDropoff)
                     {
                         workmem[x + 8 * xb, y + 8 * yb] = 0;
                     }

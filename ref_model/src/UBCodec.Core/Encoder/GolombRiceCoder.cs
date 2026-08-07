@@ -7,6 +7,8 @@ public class GolombRiceCoder : ICoder
 {
     public int GolombM { get; set; } = 64; // GR parameter for coefficient values
     public int GolombZM { get; set; } = 64; // GR parameter for zero-run lengths
+    
+    public FlameRecorder? Recorder { get; set;  }
 
     // Fixed GR parameter (used as the shift K) for median-mode fields.
     // Both Encode and Decode must use this same value for a valid round-trip.
@@ -18,6 +20,8 @@ public class GolombRiceCoder : ICoder
 
     public void Encode(int blockSize, int[,] input, BitList output)
     {
+        using var _ = Recorder?.Scope();
+        
         int total = blockSize * blockSize;
         var flat = new int[total];
         int ix = 0;
@@ -182,6 +186,8 @@ public class GolombRiceCoder : ICoder
 
     public void Decode(int blockSize, BitList bits, int[,] output)
     {
+        using var _ = Recorder?.Scope();
+        
         int total = blockSize * blockSize;
         var flat = new int[total];
         int decoded = 0;

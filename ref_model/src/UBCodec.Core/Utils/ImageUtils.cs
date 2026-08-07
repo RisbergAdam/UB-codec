@@ -33,8 +33,7 @@ public static class ImageUtils
             FileShare.Read, 
             bufferSize: 4096, 
             useAsync: false);
-        using var stream = new SKManagedStream(fileStream);
-        var codec = SKCodec.Create(stream);
+        using var codec = SKCodec.Create(fileStream);
         var bitmap = new SKBitmap(codec.Info);
         codec.GetPixels(bitmap.Info, bitmap.GetPixels());
         return bitmap;

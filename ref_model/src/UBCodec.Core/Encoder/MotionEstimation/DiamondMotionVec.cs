@@ -1,10 +1,13 @@
 using System.Numerics;
 using CommunityToolkit.HighPerformance;
+using UBCodec.Core.Utils;
 
 namespace UBCodec.Core.Encoder.MotionEstimation;
 
 public class DiamondMotionVec : IMotionEstimator
 {
+    public FlameRecorder? Recorder { get; set; }
+    
     // Downsample factor for the coarse pass of the hierarchical search.
     private const int DownsampleFactor = 4;
 
@@ -27,6 +30,8 @@ public class DiamondMotionVec : IMotionEstimator
 
     public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
     {
+        using var _ = Recorder?.Scope("Estimate_Diamond");
+        
         // The buffers are byte[width, height] indexed [x, y] with x = first index.
         // Span2D maps span[a, b] == array[a, b], so the FIRST span index is x.
         // Keep the same convention as IntegerMotionRef: template(x, y) vs source(x + dx, y + dy).
@@ -53,8 +58,11 @@ public class DiamondMotionVec : IMotionEstimator
         int coarseY = 0;
         bool haveCoarse = false;
 
+        var s = Recorder?.Scope("Downsample");
         var coarseSource = Downsample(source);
         var coarseTemplate = Downsample(template);
+        s?.Dispose();
+
         int coarsePadX = coarseSource.Height - coarseTemplate.Height;
         int coarsePadY = coarseSource.Width - coarseTemplate.Width;
 
@@ -150,12 +158,14 @@ public class DiamondMotionVec : IMotionEstimator
     /// as better candidates are found. All candidates go through <see cref="Evaluate"/>,
     /// which reuses the shared <paramref name="cache"/>.
     /// </summary>
-    private static void RunDiamond(
+    private void RunDiamond(
         Span2D<byte> source, Span2D<byte> template,
         int padX, int padY, int seedX, int seedY,
         Dictionary<(int X, int Y), long> cache,
         ref long globalBest, ref int globalX, ref int globalY)
     {
+        using var _ = Recorder?.Scope("RunDiamond");
+        
         int cx = seedX;
         int cy = seedY;
 

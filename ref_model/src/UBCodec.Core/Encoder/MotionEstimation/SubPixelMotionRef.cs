@@ -1,13 +1,20 @@
 using CommunityToolkit.HighPerformance;
 using UBCodec.Core.Encoder.Sampling;
+using UBCodec.Core.Utils;
 
 namespace UBCodec.Core.Encoder.MotionEstimation;
 
-public class SubPixelMotionRef(IMotionEstimator intEstimator) : IMotionEstimator
+public class SubPixelMotionRef : IMotionEstimator
 {
+    public IMotionEstimator Estimator { get; set; }
+    
+    public FlameRecorder? Recorder { get; set; }
+    
     public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
     {
-        var intEstimate = intEstimator.Estimate(source, template);
+        using var _ = Recorder?.Scope("Estimate_SubPixel");
+        
+        var intEstimate = Estimator.Estimate(source, template);
 
         if (intEstimate.Error <= 3f) return intEstimate;
         
