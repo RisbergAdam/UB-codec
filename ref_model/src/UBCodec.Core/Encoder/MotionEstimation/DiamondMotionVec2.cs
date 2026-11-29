@@ -9,7 +9,7 @@ public class DiamondMotionVec2 : IMotionEstimator
     public FlameRecorder? Recorder { get; set; }
     
     // Downsample factor for the coarse pass of the hierarchical search.
-    private const int DownsampleFactor = 4;
+    private const int DownsampleFactor = 8;
 
     // Diamond search patterns, expressed as (dx, dy) offsets applied to the
     // current search centre. LDSP (Large Diamond Search Pattern) uses a step of
@@ -18,8 +18,8 @@ public class DiamondMotionVec2 : IMotionEstimator
     private static readonly (int Dx, int Dy)[] LargeDiamond =
     {
         ( 0,  0),
-        (-2,  0), ( 2,  0), ( 0, -2), ( 0,  2),
-        (-1, -1), (-1,  1), ( 1, -1), ( 1,  1),
+        (-4,  0), ( 4,  0), ( 0, -4), ( 0,  4),
+        (-2, -2), (-2,  2), ( 2, -2), ( 2,  2),
     };
 
     private static readonly (int Dx, int Dy)[] SmallDiamond =
@@ -27,6 +27,16 @@ public class DiamondMotionVec2 : IMotionEstimator
         ( 0,  0),
         (-1,  0), ( 1,  0), ( 0, -1), ( 0,  1),
     };
+
+    // Tunables for the fast path.
+    private const int Lambda = 16;             // rate-distortion weight for MV bits
+    private const double ZeroThreshold = 2.0;  // mean-abs-diff below which zero-MV is chosen
+    private const double GoodThreshold = 4.0;  // mean-abs-diff below which the best predictor is accepted
+
+    // Reused buffers for the coarse (downsampled) pass: sized once, then reused across
+    // every block so the per-block path allocates nothing.
+    private byte[,] _coarseSourceBuf = new byte[0, 0];
+    private byte[,] _coarseTemplateBuf = new byte[0, 0];
 
     public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
     {
@@ -39,13 +49,14 @@ public class DiamondMotionVec2 : IMotionEstimator
         int padY = source.Width - template.Width;   // search range for the y (second) index
         long n = (long)template.Width * template.Height;
 
-        long errorBest = long.MaxValue;
-        int xBest = 0;
-        int yBest = 0;
+        // Zero MV in window coordinates (the template centred in the search window).
+        int zx = padX / 2;
+        int zy = padY / 2;
 
-        // Cache of already-computed SADs for each evaluated full-res offset; overlapping
-        // points between diamond iterations and across seeds are not recomputed.
-        var cache = new Dictionary<(int X, int Y), long>();
+        // --- Zero-MV early exit: on static content the block barely moves, so stop here.
+        long zeroSad = Sad(source, template, zx, zy, long.MaxValue);
+        if (zeroSad / (double)n <= ZeroThreshold)
+            return new EstimatedMotion { X = zx, Y = zy, Error = (float)zeroSad / n };
 
         // --- Coarse pass: find the rough global-minimum basin on downsampled images.
         // Downsampling averages out the high-frequency "needles" that make the SAD
@@ -55,32 +66,54 @@ public class DiamondMotionVec2 : IMotionEstimator
         int coarseY = 0;
 
         var s = Recorder?.Scope("Downsample");
-        var coarseSource = Downsample(source);
-        var coarseTemplate = Downsample(template);
+        var coarseSource = DownsampleInto(source, ref _coarseSourceBuf);
+        var coarseTemplate = DownsampleInto(template, ref _coarseTemplateBuf);
         s?.Dispose();
 
         int coarsePadX = coarseSource.Height - coarseTemplate.Height;
         int coarsePadY = coarseSource.Width - coarseTemplate.Width;
 
-
-        var coarseCache = new Dictionary<(int X, int Y), long>();
         long coarseBest = long.MaxValue;
-        RunDiamond(coarseSource, coarseTemplate, coarsePadX, coarsePadY,
-                   coarsePadX / 2, coarsePadY / 2, coarseCache,
-                   ref coarseBest, ref coarseX, ref coarseY);
-      
 
-        // --- Fine pass: refine at full resolution from the coarse location.
+        RunDiamond(coarseSource, coarseTemplate, coarsePadX, coarsePadY,
+                    coarsePadX / 2, coarsePadY / 2,
+                    ref coarseBest, ref coarseX, ref coarseY);
+
+        // --- Predictor-first flow: evaluate {zero, coarse} and seed a single descent from
+        // the cheaper one. Costs include a lambda*bits term so a marginally-lower SAD that
+        // needs a much larger MV is rejected.
         int f = DownsampleFactor;
-        
-        RunDiamond(source, template, padX, padY,
-            Math.Clamp(coarseX * f, 0, padX), Math.Clamp(coarseY * f, 0, padY),
-            cache, ref errorBest, ref xBest, ref yBest);
+        int coarseSeedX = Math.Clamp(coarseX * f, 0, padX);
+        int coarseSeedY = Math.Clamp(coarseY * f, 0, padY);
+
+        long bestSad = zeroSad;
+        long bestCost = Cost(zeroSad, 0, 0);
+        int bestX = zx;
+        int bestY = zy;
+
+        long coarseSad = Sad(source, template, coarseSeedX, coarseSeedY, long.MaxValue);
+        long coarseCost = Cost(coarseSad, coarseSeedX - zx, coarseSeedY - zy);
+        if (coarseCost < bestCost)
+        {
+            bestCost = coarseCost;
+            bestSad = coarseSad;
+            bestX = coarseSeedX;
+            bestY = coarseSeedY;
+        }
+
+        // --- Best-predictor early exit: if the best predictor is already good, skip the
+        // refinement diamond entirely.
+        if (bestSad / (double)n <= GoodThreshold)
+            return new EstimatedMotion { X = bestX, Y = bestY, Error = (float)bestSad / n };
+
+        // --- Single 4-point diamond descent + SDSP refinement seeded at the best predictor.
+        RunDiamond(source, template, padX, padY, bestX, bestY,
+                   ref bestSad, ref bestX, ref bestY);
 
         return new EstimatedMotion {
-            X = xBest,
-            Y = yBest,
-            Error = (float)errorBest / n
+            X = bestX,
+            Y = bestY,
+            Error = (float)bestSad / n
         };
     }
 
@@ -90,12 +123,18 @@ public class DiamondMotionVec2 : IMotionEstimator
     /// layout so the same motion-search convention applies. Output size is
     /// Height/factor x Width/factor (floor division).
     /// </summary>
-    private static Span2D<byte> Downsample(Span2D<byte> src)
+    /// <summary>
+    /// Downsamples <paramref name="src"/> by <see cref="DownsampleFactor"/> using a
+    /// box (averaging) filter into the reused <paramref name="buffer"/>, returning a
+    /// Span2D over it. The buffer is only (re)allocated when its size changes, so the
+    /// per-block hot path allocates nothing.
+    /// </summary>
+    private static Span2D<byte> DownsampleInto(Span2D<byte> src, ref byte[,] buffer)
     {
         int f = DownsampleFactor;
         int h = src.Height / f;
         int w = src.Width / f;
-        var coarse = new byte[h, w];
+        EnsureBuffer(ref buffer, h, w);
 
         for (int x = 0; x < h; x++)
         for (int y = 0; y < w; y++)
@@ -104,106 +143,126 @@ public class DiamondMotionVec2 : IMotionEstimator
             for (int i = 0; i < f; i++)
             for (int j = 0; j < f; j++)
                 sum += src[x * f + i, y * f + j];
-            coarse[x, y] = (byte)(sum / (f * f));
+            buffer[x, y] = (byte)(sum / (f * f));
         }
 
-        return new Span2D<byte>(coarse);
+        return new Span2D<byte>(buffer);
+    }
+
+    private static void EnsureBuffer(ref byte[,] buffer, int h, int w)
+    {
+        if (buffer.GetLength(0) != h || buffer.GetLength(1) != w)
+            buffer = new byte[h, w];
     }
 
     /// <summary>
+    /// Estimated number of bits to code a motion-vector component of magnitude
+    /// <paramref name="d"/> (an order-0 exp-Golomb-style estimate).
+    /// </summary>
+    private static int MvBits(int d)
+    {
+        if (d == 0) return 1;
+        return (int)Math.Ceiling(Math.Log2((uint)Math.Abs(d) + 1)) + 1;
+    }
+
+    /// <summary>
+    /// Rate-distortion cost of a candidate: SAD plus lambda times the MV bit count.
+    /// </summary>
+    private static long Cost(long sad, int mvx, int mvy) =>
+        sad + (long)Lambda * (MvBits(mvx) + MvBits(mvy));
+
+    /// <summary>
     /// Performs an LDSP+SDSP diamond search seeded at (seedX, seedY), updating the
-    /// global best (via <paramref name="errorBest"/>/<paramref name="xBest"/>/<paramref name="yBest"/>)
-    /// as better candidates are found. All candidates go through <see cref="Evaluate"/>,
-    /// which reuses the shared <paramref name="cache"/>.
+    /// global best (via <paramref name="bestSad"/>/<paramref name="bestX"/>/<paramref name="bestY"/>)
+    /// as cheaper candidates are found. Candidates are selected by the rate-distortion
+    /// cost (SAD + lambda*bits); the SAD value alone drives the early-abort threshold.
     /// </summary>
     private void RunDiamond(
         Span2D<byte> source, Span2D<byte> template,
         int padX, int padY, int seedX, int seedY,
-        Dictionary<(int X, int Y), long> cache,
-        ref long globalBest, ref int globalX, ref int globalY)
+        ref long bestSad, ref int bestX, ref int bestY)
     {
         using var _ = Recorder?.Scope("RunDiamond");
-        
+
+        int zx = padX / 2;
+        int zy = padY / 2;
+        long bestCost = Cost(bestSad, bestX - zx, bestY - zy);
+
         int cx = seedX;
         int cy = seedY;
 
         // --- Large Diamond Search Pattern (step 2) ---
         // Iterate the 9-point diamond, tracking the best point via LOCAL bests
         // (the current seed's basin) so the diamond descends within its own basin.
-        // The global best is updated whenever a better candidate is found.
         while (true)
         {
             bool centerIsBest = true;
-            long centerBest = long.MaxValue;
-            int bestX = cx;
-            int bestY = cy;
+            long centerCost = long.MaxValue;
+            int localX = cx;
+            int localY = cy;
 
             foreach (var (dx, dy) in LargeDiamond)
             {
                 int px = cx + dx;
                 int py = cy + dy;
-                long sad = Evaluate(source, template, padX, padY, px, py, globalBest, cache);
+                long sad = Evaluate(source, template, padX, padY, px, py, bestSad);
+                if (sad == long.MaxValue)
+                    continue;
 
-                if (sad < centerBest)
+                long cost = Cost(sad, px - zx, py - zy);
+                if (cost < centerCost)
                 {
-                    centerBest = sad;
-                    bestX = px;
-                    bestY = py;
+                    centerCost = cost;
+                    localX = px;
+                    localY = py;
                     centerIsBest = dx == 0 && dy == 0;
-                }
-
-                if (sad < globalBest)
-                {
-                    globalBest = sad;
-                    globalX = px;
-                    globalY = py;
                 }
             }
 
-            cx = bestX;
-            cy = bestY;
+            cx = localX;
+            cy = localY;
 
             if (centerIsBest)
                 break;
         }
 
         // --- Small Diamond Search Pattern (step 1) ---
-        // Final single-step refinement around the converged centre.
+        // Final single-step refinement around the converged centre, updating the caller's
+        // global (bestSad, bestX, bestY) when a cheaper point is found.
         foreach (var (dx, dy) in SmallDiamond)
         {
             int px = cx + dx;
             int py = cy + dy;
-            long sad = Evaluate(source, template, padX, padY, px, py, globalBest, cache);
+            long sad = Evaluate(source, template, padX, padY, px, py, bestSad);
+            if (sad == long.MaxValue)
+                continue;
 
-            if (sad < globalBest)
+            long cost = Cost(sad, px - zx, py - zy);
+            if (cost < bestCost)
             {
-                globalBest = sad;
-                globalX = px;
-                globalY = py;
+                bestCost = cost;
+                bestSad = sad;
+                bestX = px;
+                bestY = py;
             }
         }
     }
 
     /// <summary>
     /// Evaluates the SAD of a candidate offset (px, py), clamped to the valid
-    /// window. Out-of-bounds and already-computed candidates return without doing
-    /// any pixel work. When the partial SAD already meets <paramref name="abortThreshold"/>,
-    /// <see cref="long.MaxValue"/> is returned to signal "not better than the current best".
+    /// window. Out-of-bounds candidates return without doing any pixel work. When
+    /// the partial SAD already meets <paramref name="abortThreshold"/>, the SAD
+    /// routine returns <see cref="long.MaxValue"/> to signal "not better than the
+    /// current best".
     /// </summary>
     private static long Evaluate(
         Span2D<byte> source, Span2D<byte> template,
-        int padX, int padY, int px, int py,
-        long abortThreshold, Dictionary<(int X, int Y), long> cache)
+        int padX, int padY, int px, int py, long abortThreshold)
     {
         if (px < 0 || px > padX || py < 0 || py > padY)
             return long.MaxValue;
 
-        if (cache.TryGetValue((px, py), out long cached))
-            return cached;
-
-        long sad = Sad(source, template, px, py, abortThreshold);
-        cache[(px, py)] = sad;
-        return sad;
+        return Sad(source, template, px, py, abortThreshold);
     }
 
     /// <summary>

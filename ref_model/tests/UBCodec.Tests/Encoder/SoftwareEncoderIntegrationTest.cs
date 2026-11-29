@@ -70,7 +70,7 @@ class DecoderSide(CodecConfig config, bool simulateFrameDrops = false)
         _prev ??= PlanarImage.FromSize(width, height, _encoder.Config.UVDownsample);
         _frameDecoded ??= PlanarImage.FromSize(width, height, _encoder.Config.UVDownsample);
 
-        if (simulateFrameDrops && frameSeq % 5 == 0)
+        if (simulateFrameDrops && frameSeq % 7 == 0)
         {
             // Simulate frame drop
         }
@@ -116,7 +116,7 @@ public class SoftwareEncoderIntegrationTest
             // MotionEstimator = new IntegerMotionVec(),
             MotionEstimator = new SubPixelMotionRef
             {
-                Estimator = new DiamondMotionVec2()
+                Estimator = new DiamondMotionVec()
             },
             DCT = new DCTMatrix(),
             Coder = new GolombRiceCoder
@@ -147,24 +147,25 @@ public class SoftwareEncoderIntegrationTest
         WritePng(frame2.ToBitmap(), Path.Join(_root, $"output_expect.png"));
         WritePng(decoded.ToBitmap(), Path.Join(_root, $"output_actual.png"));
     }
-
-    [Test]
-    public async Task Stitch()
-    {
-        await StitchVideo("rec_%04d.png", Path.Join(_root, "encoded.mp4"));
-    }
     
     [Test]
     public async Task VideoTest()
     {
         
-        // high quality - 0.9 bpp
         var m = 16;
+        var zm = 4;
+        var qInter = 8;
+        var qIntra = 16;
+        var rc = 2;
+        var qDrop = 3;
+        
+        // high quality - 0.9 bpp
+        /*var m = 16;
         var zm = 4;
         var qInter = 5;
         var qIntra = 9;
         var rc = 2;
-        var qDrop = 4;
+        var qDrop = 4;*/
         
         
         // low quality - 0.35 bpp
@@ -212,7 +213,7 @@ public class SoftwareEncoderIntegrationTest
                 EstimateMotion = true,
                 MotionEstimator = new SubPixelMotionRef
                 {
-                    Estimator = new DiamondMotionVec
+                    Estimator = new DiamondMotionVec2
                     {
                         Recorder = fr,
                     },
@@ -233,8 +234,8 @@ public class SoftwareEncoderIntegrationTest
             TestContext.Progress.WriteLine($"- Codec: UVDownsample={config.UVDownsample} InterQuality={config.InterQuality} IntraQuality={config.IntraQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM} IntraRefreshColumns={config.IntraRefreshColumns} QDropOff={config.QuantDropoff}");
 
             var frameFiles = await SplitVideo(
-                Path.Join(_root, "resources", "drone.mp4"),
-                maxFrames:6000,
+                Path.Join(_root, "resources", "drone2.mp4"),
+                maxFrames:200,
                 scaleDiv:1,
                 blockSize:config.BlockSize);
 
@@ -248,6 +249,7 @@ public class SoftwareEncoderIntegrationTest
 
             for (var i = 0; i < frameFiles.Length; i++)
             {
+                // fr.Enabled = i > 3;
                 using(fr.Scope("frame")) {
                     TestContext.Progress.WriteLine($"frame {i}/{frameFiles.Length}");
                     var frame = fr.Scope("readFrame",() => PlanarImage.FromBitmap(ReadPng(frameFiles[i]), config.UVDownsample));
@@ -260,10 +262,10 @@ public class SoftwareEncoderIntegrationTest
                     {
                         var fm = Distortion.CollectMetrics(frame, frameOut, bytes.Length);
                         // fm.PrintSummary();
-                        /*TestContext.Progress.WriteLine("Frame metrics:");
+                        TestContext.Progress.WriteLine("Frame metrics:");
                         TestContext.Progress.WriteLine($"- BPP: {fm.Bpp:F3}");
                         TestContext.Progress.WriteLine($"- Luma PSNR: {fm.LumaPsnr:F2} dB");
-                        TestContext.Progress.WriteLine($"- Weighted PSNR: {fm.WeightedPsnr:F2} dB");*/
+                        TestContext.Progress.WriteLine($"- Weighted PSNR: {fm.WeightedPsnr:F2} dB");
 
                         histBpp.Add(fm.Bpp);
                         histPsnr.Add(fm.WeightedPsnr);

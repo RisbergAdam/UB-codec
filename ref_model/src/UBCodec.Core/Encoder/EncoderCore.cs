@@ -352,6 +352,7 @@ public class EncoderCore(CodecConfig config)
                 {
                     var currValue =  block[x, y];
                     var prevValue = blockPrev[x, y];
+                    // var residual = currValue - (prevValue - (prevValue >> 3));
                     var residual = currValue - prevValue;
                     // sad += Math.Abs(residual);
                     output[x, y] = MathUtils.BClamp(residual + 127);
@@ -385,6 +386,7 @@ public class EncoderCore(CodecConfig config)
             {
                 var prevValue = blockPrev[x, y];
                 var residual = _workmem1[x, y] - 127;
+                // block[x, y] = MathUtils.BClamp(residual + (prevValue - (prevValue >> 3)));
                 block[x, y] = MathUtils.BClamp(residual + prevValue);
             }
         }
