@@ -1,0 +1,1 @@
+# conftest.py — Cocotb root configuration (minimal)
