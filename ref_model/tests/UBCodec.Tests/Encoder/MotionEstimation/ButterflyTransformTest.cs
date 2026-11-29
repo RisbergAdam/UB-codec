@@ -9,7 +9,6 @@ public class ButterflyTransformTest
     public void ReferenceTest()
     {
         var t = new ButterflyTransform();
-        var tRef = new DCTMatrix();
         
         var input = new byte[8, 8].AsSpan2D();
         input[0, 0] = 100;
@@ -20,9 +19,8 @@ public class ButterflyTransformTest
         t.Forward(input, output);
         PrintMatrix(output.ToArray());
         
-        tRef.Forward(input, output);
-        PrintMatrix(output.ToArray());
-        
+        t.Inverse(output, input);
+        PrintMatrix(input.ToArray());
     }
 
     private void PrintMatrix(int[,] matrix)
