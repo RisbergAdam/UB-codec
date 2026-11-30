@@ -143,17 +143,17 @@ public class ButterflyTransform : ITransform8X8
         ulong raw8Bytes = Unsafe.ReadUnaligned<ulong>(in input[0]);
         var bytes = Vector128.CreateScalar(raw8Bytes).AsByte();
         var (lo, hi) = Vector128.Widen(Vector128.WidenLower(bytes));
-        return Vector256.Create(lo, hi).AsInt32();
+        return Vector256.Create(lo, hi).AsInt32() - Vector256.Create(127);
     }
 
     private void StoreIntToByte(Vector256<int> input, Span<byte> output)
     {
-        var clamped = Vector256.Clamp(input, Vector256<int>.Zero, Vector256.Create(255));
+        var shifted = input + Vector256.Create(127);
+        var clamped = Vector256.Clamp(shifted, Vector256<int>.Zero, Vector256.Create(255));
         var shorts = Vector128.Narrow(clamped.GetLower(), clamped.GetUpper());
         var bytes = Vector128.Narrow(shorts, shorts).AsByte();
         Unsafe.WriteUnaligned(ref output[0], bytes.AsUInt64().ToScalar());
     }
-    
     private static void Transpose8x8(
         ref Vector256<int> v0, ref Vector256<int> v1,
         ref Vector256<int> v2, ref Vector256<int> v3,
