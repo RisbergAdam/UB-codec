@@ -9,7 +9,7 @@ public class GolombRiceCoderTest
     [Test]
     public void CodePerfTest()
     {
-        var coder = new GolombRiceCoder();
+        var coder = new GeminiRiceCoder();
         
         int[,] data1 =
         {
@@ -120,7 +120,7 @@ public class GolombRiceCoderTest
         foreach (var p1 in new List<int>([2, 4, 8, 16, 32, 64, 128, 256, 512]))
         foreach (var p2 in new List<int>([2, 4, 8, 16, 32, 64, 128, 256, 512]))
         {
-            var coder = new GolombRiceCoder()
+            var coder = new GeminiRiceCoder()
             {
                 GolombM = p1,
                 GolombZM = p2
@@ -165,7 +165,7 @@ public class GolombRiceCoderTest
         };
         
 
-        var coder = new GolombRiceCoder()
+        var coder = new GeminiRiceCoder()
         {
             GolombM = 32
         };
@@ -199,7 +199,7 @@ public class GolombRiceCoderTest
             { 0,0,0,0,0,0,0,0 },
         };
 
-        var coder = new GolombRiceCoder();
+        var coder = new GeminiRiceCoder();
         var bits = new BitList();
         coder.Encode(8, data, bits);
 
@@ -230,7 +230,7 @@ public class GolombRiceCoderTest
             { 0,0,0,0,0,0,0,0 },
         };
 
-        var coder = new GolombRiceCoder();
+        var coder = new GeminiRiceCoder();
         var bits = new BitList();
         coder.Encode(8, data, bits);
         Console.WriteLine($"Coded bits: {bits.Count}");
@@ -275,7 +275,7 @@ public class GolombRiceCoderTest
             { 6,6,6,6,6,6,6,6 },
         };
 
-        var coder = new GolombRiceCoder();
+        var coder = new GeminiRiceCoder();
         var bits = new BitList();
         coder.Encode(8, data, bits);
 
@@ -305,7 +305,7 @@ public class GolombRiceCoderTest
             { 0,0,0,0,0,0,0,0 },
         };
 
-        var coder = new GolombRiceCoder();
+        var coder = new GeminiRiceCoder();
         var bits = new BitList();
         coder.Encode(8, data, bits);
 
@@ -346,7 +346,7 @@ public class GolombRiceCoderTest
         foreach (var m in new List<int>([2, 4, 8, 16, 32, 64]))
         foreach (var zm in new List<int>([2, 4, 8, 16, 32, 64]))
         {
-            var coder = new GolombRiceCoder()
+            var coder = new GeminiRiceCoder()
             {
                 GolombM = m,
                 GolombZM = zm

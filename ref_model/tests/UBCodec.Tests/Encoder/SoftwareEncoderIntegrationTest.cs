@@ -119,9 +119,9 @@ public class SoftwareEncoderIntegrationTest
             {
                 Estimator = new DiamondMotionVec()
             },
-            DCT = new DCTMatrix(),
+            DCT = new ButterflyTransform(),
             Sampler = new SubpixelSampler(),
-            Coder = new GolombRiceCoder
+            Coder = new GeminiRiceCoder
             {
                 GolombM = 4,
                 GolombZM = 8,
@@ -231,7 +231,7 @@ public class SoftwareEncoderIntegrationTest
                     GolombZM = zm,
                     Recorder = fr
                 },
-                LogLevel = LogLevel.Debug,
+                LogLevel = LogLevel.Info,
                 FlameRecorder = fr,
             };
             

@@ -26,6 +26,8 @@ public class BitList
     }
     
     public int Count => _bitsUsed;
+    
+    // write api
 
     public void AddBit(int v)
     {
@@ -51,12 +53,67 @@ public class BitList
             AddBit(value & (1 << i));   
         }
     }
+    
+    /**
+     * Write unsigned golomb rice
+     */
+    public void WriteUGR(int value, int K)
+    {
+        int Q = value >> K;
+        int R = value & ((1 << K) - 1);
+        
+        for (int i = 0; i < Q; i++) AddBit(1);
+        AddBit(0); // delimiter
 
-    public int NextBit()
+        // remainder in K bits, MSB-first
+        for (int i = K - 1; i >= 0; i--)
+            AddBit((R & (1 << i)) != 0 ? 1 : 0);
+    }
+    
+    /**
+     * Write signed golomb rice
+     */
+    public void WriteGR(int value, int K)
+    {
+        // Signed → unsigned mapping:  0→0, +1→2, −1→1, +2→4, −2→3, …
+        int abs = value >= 0 ? value : -value;
+        int mapped = value >= 0 ? (abs * 2) : (abs * 2 - 1);
+
+        WriteUGR(mapped, K);
+    }
+    
+    // read api
+
+    public int ReadBit()
     {
         var v = _array[_bitsRead];
         _bitsRead++;
         return v ? 1 : 0;
+    }
+    
+    public int ReadUGR(int K)
+    {
+        int Q = 0;
+        while (ReadBit() == 1)
+            Q++;
+
+        int R = 0;
+        for (int i = K - 1; i >= 0; i--)
+        {
+            if (ReadBit() == 1)
+                R |= (1 << i);
+        }
+
+        return (Q << K) | R;
+    }
+
+    public int ReadGR(int K)
+    {
+        var mapped = ReadUGR(K);
+        if ((mapped & 1) == 0)
+            return mapped >> 1;
+        else
+            return -((mapped + 1) >> 1);
     }
 
     private void _EnsureCapacity(int count)

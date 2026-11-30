@@ -1,7 +1,7 @@
+namespace UBCodec.Core.Encoder;
+
 using UBCodec.Core.Utils;
 using static UBCodec.Core.Utils.EncoderLog;
-
-namespace UBCodec.Core.Encoder;
 
 public class GolombRiceCoder : ICoder
 {
@@ -89,8 +89,8 @@ public class GolombRiceCoder : ICoder
                 output.AddBit(1);
                 output.AddBit(0);
                 
-                WriteSignedGolombRice(output, modeValue, MedianK);
-                WriteGolombRice(output, tuples.Count, MedianK);
+                output.WriteGR(modeValue, MedianK);
+                output.WriteUGR(tuples.Count, MedianK);
                 break;
 
             case CodingMode.Normal:
@@ -99,11 +99,11 @@ public class GolombRiceCoder : ICoder
                 output.AddBit(1);
                 output.AddBit(1);
                 
-                WriteGolombRice(output, tuples.Count, K_RUN);
+                output.WriteUGR(tuples.Count, K_RUN);
                 foreach (var (z, coef) in tuples)
                 {
-                    WriteGolombRice(output, z, K_RUN);
-                    WriteSignedGolombRice(output, coef, K_VAL);
+                    output.WriteUGR(z, K_RUN);
+                    output.WriteGR(coef, K_VAL);
                 }
                 break;
         }
@@ -156,34 +156,6 @@ public class GolombRiceCoder : ICoder
         return error <= 10;
     }
 
-    // ── helpers ────────────────────────────────────────────────────────
-
-    /// <summary>Encode a non-negative integer with Golomb–Rice.</summary>
-    private static void WriteGolombRice(BitList bits, int value, int K)
-    {
-        int Q = value >> K; // quotient
-        int R = value & ((1 << K) - 1); // remainder
-
-        // unary quotient
-        for (int i = 0; i < Q; i++) bits.AddBit(1);
-        bits.AddBit(0); // delimiter
-
-        // remainder in K bits, MSB-first  [FIX #1]
-        for (int i = K - 1; i >= 0; i--)
-            bits.AddBit((R & (1 << i)) != 0 ? 1 : 0);
-    }
-
-    /// <summary>Encode a signed integer with sign-mapped Golomb–Rice.</summary>
-    private static void WriteSignedGolombRice(BitList bits, int value, int K)
-    {
-        // Signed → unsigned mapping:  0→0, +1→2, −1→1, +2→4, −2→3, …
-        // Guard against overflow  [FIX #3]
-        int abs = value >= 0 ? value : -value; // |value|
-        int mapped = value >= 0 ? (abs * 2) : (abs * 2 - 1);
-
-        WriteGolombRice(bits, mapped, K);
-    }
-
     public void Decode(int blockSize, BitList bits, int[,] output)
     {
         using var _ = Recorder?.Scope();
@@ -195,16 +167,16 @@ public class GolombRiceCoder : ICoder
         int K_RUN = (int)Math.Log2(GolombZM);
         int K_VAL = (int)Math.Log2(GolombM);
 
-        if (bits.NextBit() == 0)
+        if (bits.ReadBit() == 0)
         {
             // case CodingMode.AllZero
         }
-        else if (bits.NextBit() == 0)
+        else if (bits.ReadBit() == 0)
         {
             // case CodingMode.Median
             // These three fields are encoded with the fixed MedianK parameter (see Encode).
-            int modeValue = UnmapSign(ReadGR(bits, MedianK));
-            int count = ReadGR(bits, MedianK);
+            int modeValue = bits.ReadGR(MedianK);
+            int count = bits.ReadUGR(MedianK);
 
             for (int i = 0; i < count; i++)
                 flat[decoded++] = modeValue;
@@ -212,15 +184,14 @@ public class GolombRiceCoder : ICoder
         else
         {
             // case CodingMode.Normal
-            int count = ReadGR(bits, K_RUN);
+            int count = bits.ReadUGR(K_RUN);
             for (int i = 0; i < count; i++)
             {
-                int run = ReadGR(bits, K_RUN);
+                int run = bits.ReadUGR(K_RUN);
                 for (int j = 0; j < run; j++)
                     flat[decoded++] = 0;
 
-                int mapped = ReadGR(bits, K_VAL);
-                flat[decoded++] = UnmapSign(mapped);
+                flat[decoded++] = bits.ReadGR(K_VAL);
             }
         }
 
@@ -236,37 +207,5 @@ public class GolombRiceCoder : ICoder
                 output[xb * 8 + x, yb * 8 + y] = flat[ix++];
             }
         }
-    }
-
-// ── bit-level helpers ─────────────────────────────────────────────────
-
-    /// <summary>Decode one non-negative Golomb–Rice codeword from the BitList.</summary>
-    private static int ReadGR(BitList bits, int K)
-    {
-        // ---- unary quotient: count 1s until the 0 delimiter ----
-        int Q = 0;
-        while (bits.NextBit() == 1)
-            Q++;
-
-        // delimiter 0 already consumed by NextBit
-
-        // ---- remainder: K bits, MSB-first ----
-        int R = 0;
-        for (int i = K - 1; i >= 0; i--)
-        {
-            if (bits.NextBit() == 1)
-                R |= (1 << i);
-        }
-
-        return (Q << K) | R;
-    }
-
-    /// <summary>Reverse the sign→unsigned mapping.</summary>
-    private static int UnmapSign(int mapped)
-    {
-        if ((mapped & 1) == 0) // even → non-negative
-            return mapped >> 1;
-        else // odd → negative
-            return -((mapped + 1) >> 1);
     }
 }

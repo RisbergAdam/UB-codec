@@ -60,6 +60,13 @@ public class SoftwareEncoder(CodecConfig config)
         for (var yBlock = 0; yBlock < yBlocks; yBlock++)
         for (var xBlock = 0; xBlock < xBlocks; xBlock++)
         {
+            _core.Region = new Rectangle
+            {
+                X = xBlock * config.BlockSize,
+                Y = yBlock * config.BlockSize,
+                Width = config.BlockSize,
+                Height = config.BlockSize
+            };
             _core.Decode(byteStream, prev, curr, frameSeq);   
         }
     }
