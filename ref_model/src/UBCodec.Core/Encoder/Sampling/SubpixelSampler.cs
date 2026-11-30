@@ -100,8 +100,8 @@ public class SubpixelSampler : ISampler
         
         var image = PlanarImage.FromSize(size, size, input.ChromaDownsample);
         image.LBuffer = Crop(input.LBuffer, x, y, size);
-        image.C1Buffer = Crop(input.C1Buffer, xd, yd, sd);
-        image.C2Buffer = Crop(input.C2Buffer, xd, yd, sd);
+        image.C1Buffer = _integerSampler.Crop(input.C1Buffer, xd, yd, sd);
+        image.C2Buffer = _integerSampler.Crop(input.C2Buffer, xd, yd, sd);
         return image;
     }
 }

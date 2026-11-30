@@ -325,6 +325,8 @@ public class EncoderCore(CodecConfig config)
         var xm = (int)((me.X - config.ReferenceBlockPadding) * 4f);
         var ym = (int)((me.Y - config.ReferenceBlockPadding) * 4f);
         
+        Info($"Write block motion: {xm} {ym}");
+        
         if (config.EstimateMotion)
         {
             stream.WriteGR(xm, config.MotionVecK);
@@ -360,14 +362,24 @@ public class EncoderCore(CodecConfig config)
         using var _ = config.FlameRecorder.Scope();
         
         var blockSize = block.GetLength(0);
-        using (config.FlameRecorder.Scope("Crop"))
+        
+        if (downsample > 1)
         {
+            using var s = config.FlameRecorder.Scope("Crop_round");
             blockPrev = config.Sampler.Crop(blockPrev, 
-                blockMotion.X / (float)downsample, 
-                blockMotion.Y / (float)downsample,
+                (float) Math.Round(blockMotion.X / downsample), 
+                (float) Math.Round(blockMotion.Y / downsample),
                 blockSize);
         }
-        
+        else
+        {
+            using var s = config.FlameRecorder.Scope("Crop_full");
+            blockPrev = config.Sampler.Crop(blockPrev, 
+                blockMotion.X, 
+                blockMotion.Y,
+                blockSize);
+        }
+            
         // var sad = 0;
         
         using (config.FlameRecorder.Scope("ComputeResidual_Diff"))
@@ -398,11 +410,21 @@ public class EncoderCore(CodecConfig config)
     {
         using var _ = config.FlameRecorder.Scope();
         var blockSize = block.GetLength(0);
-        using (config.FlameRecorder.Scope("Crop"))
+        
+        if (downsample > 1)
         {
+            using var s = config.FlameRecorder.Scope("Crop_round");
             blockPrev = config.Sampler.Crop(blockPrev, 
-                blockMotion.X / (float)downsample, 
-                blockMotion.Y / (float)downsample,
+                (float) Math.Round(blockMotion.X / downsample), 
+                (float) Math.Round(blockMotion.Y / downsample),
+                blockSize);
+        }
+        else
+        {
+            using var s = config.FlameRecorder.Scope("Crop_full");
+            blockPrev = config.Sampler.Crop(blockPrev, 
+                blockMotion.X, 
+                blockMotion.Y,
                 blockSize);
         }
         
@@ -452,7 +474,7 @@ public class EncoderCore(CodecConfig config)
     private void QuantizeCoefficients(int blockSize, int[,] workmem, bool intraRefresh, bool isChroma, bool inverse = false)
     {
         using var _ = config.FlameRecorder.Scope();
-        var Q = QIntra;
+        var Q = intraRefresh ? QIntra : QInter;
         var quality = intraRefresh ? config.IntraQuality : config.InterQuality;
         
         var subBlocks = blockSize / 8;

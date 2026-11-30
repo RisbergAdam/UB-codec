@@ -150,160 +150,177 @@ public class SoftwareEncoderIntegrationTest
         WritePng(decoded.ToBitmap(), Path.Join(_root, $"output_actual.png"));
     }
     
+    class CodecPreset
+    {
+        public int InterQuality;
+
+        public int IntraQuality;
+
+        public int IntraRefreshColumns = 1;
+
+        public int QuantDropoff = 0;
+
+        public int GolombM;
+
+        public int GolombZM;
+    }
+    
     [Test]
     public async Task VideoTest()
     {
         
-        /*var m = 16;
-        var zm = 4;
-        var qInter = 8;
-        var qIntra = 16;
-        var rc = 2;
-        var qDrop = 3;*/
+        var perfectQuality = new CodecPreset
+        {
+            // 3.12 BPP, 39.57 PSNR
+            GolombM = 4,
+            GolombZM = 2,
+            InterQuality = 16,
+            IntraQuality = 10,
+            IntraRefreshColumns = 2,
+        };
+
+        var highQuality = new CodecPreset
+        {
+            // 1.58 BPP, 34.01 PSNR
+            GolombM = 8,
+            GolombZM = 2,
+            InterQuality = 6,
+            IntraQuality = 8,
+            IntraRefreshColumns = 2,
+        };
+
+        var lowQuality = new CodecPreset
+        {
+            // 0.617 BPP, 29.42 PSNR
+            GolombM = 8,
+            GolombZM = 4,
+            InterQuality = 2,
+            IntraQuality = 4,
+            IntraRefreshColumns = 2,
+        };
         
-        // high quality - 0.9 bpp
-        var m = 16;
-        var zm = 4;
-        var qInter = 5;
-        var qIntra = 9;
-        var rc = 2;
-        var qDrop = 4;
-        
-        
-        // low quality - 0.35 bpp
-        /*var m = 16;
-        var zm = 4;
-        var qInter = 1;
-        var qIntra = 5;
-        var rc = 6;
-        var qDrop = 4;*/
+        var assQuality = new CodecPreset
+        {
+            // 0.290 BPP, 26.2 PSNR
+            GolombM = 8,
+            GolombZM = 4,
+            InterQuality = 1,
+            IntraQuality = 2,
+            IntraRefreshColumns = 2,
+        };
+
+        // var preset = highQuality;
+        var preset = assQuality;
 
         var fr = new FlameRecorder()
         {
             Enabled = true
         };
 
-        // restart from UVDownsample=2 InterQuality=1 IntraQuality=9 BlockSize=16 GolombM=16 GolombZM=4 IntraRefreshColumns=2 QDropOff=2
-        var paramsReached = false;
-        
-        /*foreach (var m in new List<int>([4, 8, 16, 32]))
-        foreach (var zm in new List<int>([4, 8, 16, 32]))
-        foreach (var qInter in new List<int>([1,3,5]))
-        foreach (var qIntra in new List<int>([1,3,5,7,9]))
-        foreach (var rc in new List<int>([2,4,6]))
-        foreach (var qDrop in new List<int>([2,3,4,5]))*/
+        TestContext.Progress.WriteLine($"===== TEST =====");
+
+        var config = new CodecConfig
         {
-
-            /*if (qInter == 1 && qIntra == 9 && rc == 2 && qDrop == 2)
+            UVDownsample = 2,
+            InterQuality = preset.InterQuality,
+            IntraQuality = preset.IntraQuality,
+            IntraRefreshColumns = preset.IntraRefreshColumns,
+            QuantDropoff = preset.QuantDropoff,
+            BlockSize = 16,
+            ReferenceBlockPadding = 8,
+            EstimateMotion = true,
+            MotionEstimator = new SubPixelMotionRef
             {
-                paramsReached = true;
-            }
-
-            if (!paramsReached) continue;*/
-
-            TestContext.Progress.WriteLine($"===== TEST =====");
-
-            var config = new CodecConfig
-            {
-                UVDownsample = 2,
-                InterQuality = qInter,
-                IntraQuality = qIntra,
-                IntraRefreshColumns = rc,
-                QuantDropoff = qDrop,
-                BlockSize = 16,
-                ReferenceBlockPadding = 8,
-                EstimateMotion = true,
-                MotionEstimator = new SubPixelMotionRef
+                Estimator = new DiamondMotionVec2
                 {
-                    Estimator = new DiamondMotionVec2
-                    {
-                        Recorder = fr,
-                    },
-                    Recorder = fr
+                    Recorder = fr,
                 },
-                DCT = new ButterflyTransform(),
-                // Sampler = new IntegerSampler(),
-                Sampler = new SubpixelSampler(),
-                // DCT = new DCTMatrix(),
-                Coder = new GolombRiceCoder
-                {
-                    GolombM = m,
-                    GolombZM = zm,
-                    Recorder = fr
-                },
-                LogLevel = LogLevel.Info,
-                FlameRecorder = fr,
-            };
-            
-            // var grc = (GolombRiceCoder)config.Coder;
-            // TestContext.Progress.WriteLine($"- Codec: UVDownsample={config.UVDownsample} InterQuality={config.InterQuality} IntraQuality={config.IntraQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM} IntraRefreshColumns={config.IntraRefreshColumns} QDropOff={config.QuantDropoff}");
-
-            var frameFiles = await SplitVideo(
-                Path.Join(_root, "resources", "drone.mp4"),
-                maxFrames:10,
-                scaleDiv:2,
-                blockSize:config.BlockSize);
-
-            var encoder = new EncoderSide(config);
-            var decoder = new DecoderSide(config, simulateFrameDrops:false);
-
-            var frameWriter = new AsyncFrameWriter();
-
-            var histBpp = new List<double>();
-            var histPsnr = new List<double>();
-
-            for (var i = 0; i < frameFiles.Length; i++)
+                Recorder = fr
+            },
+            DCT = new ButterflyTransform(),
+            // Sampler = new IntegerSampler(),
+            Sampler = new SubpixelSampler(),
+            // DCT = new DCTMatrix(),
+            Coder = new GeminiRiceCoder()
             {
-                // fr.Enabled = i > 3;
-                using(fr.Scope("frame")) {
-                    TestContext.Progress.WriteLine($"frame {i}/{frameFiles.Length}");
-                    var frame = fr.Scope("readFrame",() => PlanarImage.FromBitmap(ReadPng(frameFiles[i]), config.UVDownsample));
-                    var bytes = fr.Scope( "encode", () => encoder.Encode(frame));
-                    var frameOut = fr.Scope("decode", () => decoder.Decode(bytes));
+                GolombM = preset.GolombM,
+                GolombZM = preset.GolombZM,
+                Recorder = fr
+            },
+            LogLevel = LogLevel.Off,
+            FlameRecorder = fr,
+        };
+        
+        // var grc = (GolombRiceCoder)config.Coder;
+        // TestContext.Progress.WriteLine($"- Codec: UVDownsample={config.UVDownsample} InterQuality={config.InterQuality} IntraQuality={config.IntraQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM} IntraRefreshColumns={config.IntraRefreshColumns} QDropOff={config.QuantDropoff}");
 
-                    frameWriter.Enqueue(frameOut.ToBitmap(), Path.Join(_artifacts, $"rec_{i + 1:D4}.png"));
+        var frameFiles = await SplitVideo(
+            Path.Join(_root, "resources", "drone.mp4"),
+            maxFrames:20,
+            scaleDiv:1,
+            blockSize:config.BlockSize);
 
-                    if (i > frameFiles.Length/2)
+        var encoder = new EncoderSide(config);
+        var decoder = new DecoderSide(config, simulateFrameDrops:false);
+
+        var frameWriter = new AsyncFrameWriter();
+
+        var histBpp = new List<double>();
+        var histPsnr = new List<double>();
+
+        for (var i = 0; i < frameFiles.Length; i++)
+        {
+            // fr.Enabled = i > 3;
+            using(fr.Scope("frame")) {
+                TestContext.Progress.WriteLine($"frame {i}/{frameFiles.Length}");
+                var frame = fr.Scope("readFrame",() => PlanarImage.FromBitmap(ReadPng(frameFiles[i]), config.UVDownsample));
+                var bytes = fr.Scope( "encode", () => encoder.Encode(frame));
+                var frameOut = fr.Scope("decode", () => decoder.Decode(bytes));
+
+                frameWriter.Enqueue(frameOut.ToBitmap(), Path.Join(_artifacts, $"rec_{i + 1:D4}.png"));
+
+                if (i > 10)
+                {
+                    var fm = Distortion.CollectMetrics(frame, frameOut, bytes.Length);
+                    // fm.PrintSummary();
+                    TestContext.Progress.WriteLine("Frame metrics:");
+                    TestContext.Progress.WriteLine($"- BPP: {fm.Bpp:F3}");
+                    TestContext.Progress.WriteLine($"- Luma PSNR: {fm.LumaPsnr:F2} dB");
+                    TestContext.Progress.WriteLine($"- Weighted PSNR: {fm.WeightedPsnr:F2} dB");
+
+                    histBpp.Add(fm.Bpp);
+                    histPsnr.Add(fm.WeightedPsnr);
+
+                    var avgBpp = histBpp.Average();
+                    var avgPsnr = histPsnr.Average();
+
+                    if (i == frameFiles.Length - 1)
                     {
-                        var fm = Distortion.CollectMetrics(frame, frameOut, bytes.Length);
-                        // fm.PrintSummary();
                         TestContext.Progress.WriteLine("Frame metrics:");
-                        TestContext.Progress.WriteLine($"- BPP: {fm.Bpp:F3}");
-                        TestContext.Progress.WriteLine($"- Luma PSNR: {fm.LumaPsnr:F2} dB");
-                        TestContext.Progress.WriteLine($"- Weighted PSNR: {fm.WeightedPsnr:F2} dB");
-
-                        histBpp.Add(fm.Bpp);
-                        histPsnr.Add(fm.WeightedPsnr);
-
-                        var avgBpp = histBpp.Average();
-                        var avgPsnr = histPsnr.Average();
-
-                        if (i == frameFiles.Length - 1)
-                        {
-                            TestContext.Progress.WriteLine("Frame metrics:");
-                            TestContext.Progress.WriteLine($"- Avg BPP: {avgBpp:F3}");
-                            TestContext.Progress.WriteLine($"- Avg Weighted PSNR: {avgPsnr:F2} dB");
-                        }
+                        TestContext.Progress.WriteLine($"- Avg BPP: {avgBpp:F3}");
+                        TestContext.Progress.WriteLine($"- Avg Weighted PSNR: {avgPsnr:F2} dB");
                     }
                 }
             }
-            
-            await StitchVideo("rec_%04d.png", Path.Join(_root, "encoded.mp4"));
-            
-            frameWriter.Sync();
-            config.FlameRecorder.Save(Path.Join(_root, "frame.json"));
-            /*await StitchVideo("rec_%04d.png", Path.Join(_artifacts, "encoded_lossless.mp4"), lossless: true);
-            await StitchVideo("frame_%04d.png", Path.Join(_artifacts, "reference_lossless.mp4"), lossless: true);
-
-            var vmafJson = await RunVmaf(
-                Path.Join(_artifacts, "reference_lossless.mp4"),
-                Path.Join(_artifacts, "encoded_lossless.mp4"));
-            PrintVmafSummary(vmafJson);*/
-            
-            // var grc = (GolombRiceCoder)config.Coder;
-            
-            // Console.WriteLine($"- Codec: UVDownsample={config.UVDownsample} Quality={config.InterQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM}");
         }
+        
+        await StitchVideo("rec_%04d.png", Path.Join(_root, "encoded.mp4"));
+        
+        frameWriter.Sync();
+        if (frameFiles.Length < 100) {
+            config.FlameRecorder.Save(Path.Join(_root, "frame.json"));
+        }
+        /*await StitchVideo("rec_%04d.png", Path.Join(_artifacts, "encoded_lossless.mp4"), lossless: true);
+        await StitchVideo("frame_%04d.png", Path.Join(_artifacts, "reference_lossless.mp4"), lossless: true);
+
+        var vmafJson = await RunVmaf(
+            Path.Join(_artifacts, "reference_lossless.mp4"),
+            Path.Join(_artifacts, "encoded_lossless.mp4"));
+        PrintVmafSummary(vmafJson);*/
+        
+        // var grc = (GolombRiceCoder)config.Coder;
+        
+        // Console.WriteLine($"- Codec: UVDownsample={config.UVDownsample} Quality={config.InterQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM}");
     }
     
     async Task<string[]> SplitVideo(string inputVideo, int maxFrames, double scaleDiv = 1, int blockSize = 0) {
