@@ -1,11 +1,14 @@
-using System.Runtime.Intrinsics;
 using UBCodec.Core.Utils;
 
 namespace UBCodec.Core.Encoder.Sampling;
 
-public class SubpixelSampler
+public class SubpixelSampler : ISampler
 {
-    public static byte[,] Crop(byte[,] input, float x, float y, int size)
+    public FlameRecorder Recorder { get; set; }
+
+    private IntegerSampler _integerSampler = new IntegerSampler();
+    
+    public byte[,] Crop(byte[,] input, float x, float y, int size)
     {
         var width = input.GetLength(0);
         var height = input.GetLength(1);
@@ -19,23 +22,15 @@ public class SubpixelSampler
         int phaseX = (int)MathF.Round(fracX * 4.0f) & 3;
         int phaseY = (int)MathF.Round(fracY * 4.0f) & 3;
         
-        // Helper lambda for frame edge-clamping (sample extension)
-        int Clamp(int v, int max) => Math.Clamp(v, 0, max - 1);
-            
         if (phaseX == 0 && phaseY == 0)
         {
-            var fastResult = new byte[size, size];
-            for (int r = 0; r < size; r++)
-            {
-                int clampedY = Clamp(intY + r, height);
-                for (int c = 0; c < size; c++)
-                {
-                    int sampleX = Clamp(intX + c, width);
-                    fastResult[c, r] = input[sampleX, clampedY];
-                }
-            }
-            return fastResult;
+            return _integerSampler.Crop(input, x, y, size);
         }
+        
+        using var _ = Recorder?.Scope("subpixel_crop");
+        
+        // Helper lambda for frame edge-clamping (sample extension)
+        int Clamp(int v, int max) => Math.Clamp(v, 0, max - 1);
 
         // Adjust integer base if rounding wrapped around (i.e. frac rounded to 1.0)
         intX += (int)MathF.Round(fracX * 4.0f) >> 2;
@@ -95,8 +90,10 @@ public class SubpixelSampler
         return result;
     }
 
-    public static PlanarImage Crop(PlanarImage input, float x, float y, int size)
+    public PlanarImage Crop(PlanarImage input, float x, float y, int size)
     {
+        _integerSampler.Recorder = Recorder;
+        
         var xd = x / input.ChromaDownsample;
         var yd = y / input.ChromaDownsample;
         var sd = size / input.ChromaDownsample;

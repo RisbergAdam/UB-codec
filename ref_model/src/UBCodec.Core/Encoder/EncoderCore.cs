@@ -29,6 +29,8 @@ public class CodecConfig
     
     public ITransform8X8 DCT { get; set; }
     
+    public ISampler Sampler { get; set; }
+    
     public ICoder Coder { get; set; }
     
     public bool EstimateMotion { get;  set; } = true;
@@ -331,7 +333,7 @@ public class EncoderCore(CodecConfig config)
         var blockSize = block.GetLength(0);
         using (config.FlameRecorder.Scope("Crop"))
         {
-            blockPrev = SubpixelSampler.Crop(blockPrev, 
+            blockPrev = config.Sampler.Crop(blockPrev, 
                 blockMotion.X / (float)downsample, 
                 blockMotion.Y / (float)downsample,
                 blockSize);
@@ -369,7 +371,7 @@ public class EncoderCore(CodecConfig config)
         var blockSize = block.GetLength(0);
         using (config.FlameRecorder.Scope("Crop"))
         {
-            blockPrev = SubpixelSampler.Crop(blockPrev, 
+            blockPrev = config.Sampler.Crop(blockPrev, 
                 blockMotion.X / (float)downsample, 
                 blockMotion.Y / (float)downsample,
                 blockSize);

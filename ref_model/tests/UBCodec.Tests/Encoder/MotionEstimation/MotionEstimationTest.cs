@@ -15,9 +15,10 @@ public class MotionEstimationTest
     public void SubPixelMotionTest()
     {
         var image = PlanarImage.FromBitmap(ImageUtils.ReadPng(Path.Join(_root, "resources", "drone_frame.png")));
+        var sampler = new SubpixelSampler();
         
-        var bigRegion = SubpixelSampler.Crop(image, 910, 480, 64);
-        var smallRegion = SubpixelSampler.Crop(bigRegion, 14.5f, 17f, 32);
+        var bigRegion = sampler.Crop(image, 910, 480, 64);
+        var smallRegion = sampler.Crop(bigRegion, 14.5f, 17f, 32);
         
         var estimator1 = new IntegerMotionRef();
         var estimator2 = new SubPixelMotionRef { Estimator = new DiamondMotionVec2() };
@@ -71,6 +72,8 @@ public class MotionEstimationTest
     [Test]
     public async Task ReferenceTest()
     {
+        var sampler = new SubpixelSampler();
+        
         var frame1 = PlanarImage.FromBitmap(ImageUtils.BlockResize(ImageUtils.ReadPng(await Ffmpeg.ExtractFrameAsync(
             Path.Join(_root, "resources", "drone.mp4"), 0, 
             Path.Join(_root, "artifacts", "frame1.png"))), 32), 1);
@@ -89,8 +92,8 @@ public class MotionEstimationTest
 
         void EvaluateBlock(int xb, int yb)
         {
-            var bigRegion = SubpixelSampler.Crop(frame1, xb * 32 - 16, yb * 32 - 16, 64);
-            var smallRegion = SubpixelSampler.Crop(frame2, xb * 32, yb * 32, 32);
+            var bigRegion = sampler.Crop(frame1, xb * 32 - 16, yb * 32 - 16, 64);
+            var smallRegion = sampler.Crop(frame2, xb * 32, yb * 32, 32);
 
             var e1 = estimator1.Estimate(bigRegion.LBuffer, smallRegion.LBuffer);
             var e2 = estimator2.Estimate(bigRegion.LBuffer, smallRegion.LBuffer);

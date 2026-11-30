@@ -80,6 +80,7 @@ public class SubPixelMotionRef : IMotionEstimator
         {
             X = intEstimate.X + quarterPelX,
             Y = intEstimate.Y + quarterPelY,
+            Error =  intEstimate.Error,
         };
 
         return em;

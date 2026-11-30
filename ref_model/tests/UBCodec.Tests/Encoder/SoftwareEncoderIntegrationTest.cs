@@ -2,6 +2,7 @@ using CliWrap;
 using UBCodec.Core.Encoder;
 using UBCodec.Core.Encoder.ImageTransform;
 using UBCodec.Core.Encoder.MotionEstimation;
+using UBCodec.Core.Encoder.Sampling;
 using UBCodec.Core.Utils;
 using UBCodec.Tests.Util;
 using static UBCodec.Core.Utils.ImageUtils;
@@ -119,12 +120,13 @@ public class SoftwareEncoderIntegrationTest
                 Estimator = new DiamondMotionVec()
             },
             DCT = new DCTMatrix(),
+            Sampler = new SubpixelSampler(),
             Coder = new GolombRiceCoder
             {
                 GolombM = 4,
                 GolombZM = 8,
             },
-            LogLevel = LogLevel.Off
+            LogLevel = LogLevel.Info
         };
 
         var frame1 = PlanarImage.FromBitmap(ImageUtils.BlockResize(ImageUtils.ReadPng(await Ffmpeg.ExtractFrameAsync(
@@ -152,20 +154,20 @@ public class SoftwareEncoderIntegrationTest
     public async Task VideoTest()
     {
         
-        var m = 16;
+        /*var m = 16;
         var zm = 4;
         var qInter = 8;
         var qIntra = 16;
         var rc = 2;
-        var qDrop = 3;
+        var qDrop = 3;*/
         
         // high quality - 0.9 bpp
-        /*var m = 16;
+        var m = 16;
         var zm = 4;
         var qInter = 5;
         var qIntra = 9;
         var rc = 2;
-        var qDrop = 4;*/
+        var qDrop = 4;
         
         
         // low quality - 0.35 bpp
@@ -178,7 +180,7 @@ public class SoftwareEncoderIntegrationTest
 
         var fr = new FlameRecorder()
         {
-            Enabled = false
+            Enabled = true
         };
 
         // restart from UVDownsample=2 InterQuality=1 IntraQuality=9 BlockSize=16 GolombM=16 GolombZM=4 IntraRefreshColumns=2 QDropOff=2
@@ -219,24 +221,27 @@ public class SoftwareEncoderIntegrationTest
                     },
                     Recorder = fr
                 },
-                DCT = new DCTMatrixVectorized(),
+                DCT = new ButterflyTransform(),
+                // Sampler = new IntegerSampler(),
+                Sampler = new SubpixelSampler(),
+                // DCT = new DCTMatrix(),
                 Coder = new GolombRiceCoder
                 {
                     GolombM = m,
                     GolombZM = zm,
                     Recorder = fr
                 },
-                LogLevel = LogLevel.Off,
+                LogLevel = LogLevel.Debug,
                 FlameRecorder = fr,
             };
             
-            var grc = (GolombRiceCoder)config.Coder;
-            TestContext.Progress.WriteLine($"- Codec: UVDownsample={config.UVDownsample} InterQuality={config.InterQuality} IntraQuality={config.IntraQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM} IntraRefreshColumns={config.IntraRefreshColumns} QDropOff={config.QuantDropoff}");
+            // var grc = (GolombRiceCoder)config.Coder;
+            // TestContext.Progress.WriteLine($"- Codec: UVDownsample={config.UVDownsample} InterQuality={config.InterQuality} IntraQuality={config.IntraQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM} IntraRefreshColumns={config.IntraRefreshColumns} QDropOff={config.QuantDropoff}");
 
             var frameFiles = await SplitVideo(
-                Path.Join(_root, "resources", "drone2.mp4"),
-                maxFrames:200,
-                scaleDiv:1,
+                Path.Join(_root, "resources", "drone.mp4"),
+                maxFrames:10,
+                scaleDiv:2,
                 blockSize:config.BlockSize);
 
             var encoder = new EncoderSide(config);
@@ -283,10 +288,10 @@ public class SoftwareEncoderIntegrationTest
                 }
             }
             
+            await StitchVideo("rec_%04d.png", Path.Join(_root, "encoded.mp4"));
+            
             frameWriter.Sync();
             config.FlameRecorder.Save(Path.Join(_root, "frame.json"));
-            
-            await StitchVideo("rec_%04d.png", Path.Join(_root, "encoded.mp4"));
             /*await StitchVideo("rec_%04d.png", Path.Join(_artifacts, "encoded_lossless.mp4"), lossless: true);
             await StitchVideo("frame_%04d.png", Path.Join(_artifacts, "reference_lossless.mp4"), lossless: true);
 
