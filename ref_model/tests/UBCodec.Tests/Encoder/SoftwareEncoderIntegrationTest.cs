@@ -13,7 +13,7 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
     [Test]
     public async Task SingleFrameTest()
     {        
-        var config = CodecPreset.highQuality.Apply(CodecConfig.DefaultConfig);
+        var config = CodecPreset.HighQuality.Apply(CodecConfig.DefaultConfig);
 
         var frame1 = PlanarImage.FromBitmap(ImageUtils.BlockResize(ImageUtils.ReadPng(await Ffmpeg.ExtractFrameAsync(
             Path.Join(_root, "resources", "drone.mp4"), 0, 
@@ -42,7 +42,7 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
         
         TestContext.Progress.WriteLine($"===== TEST =====");
 
-        var config = CodecPreset.lowQuality.Apply(CodecConfig.DefaultConfig);
+        var config = CodecPreset.LowQuality.Apply(CodecConfig.DefaultConfig);
         
         // var grc = (GolombRiceCoder)config.Coder;
         // TestContext.Progress.WriteLine($"- Codec: UVDownsample={config.UVDownsample} InterQuality={config.InterQuality} IntraQuality={config.IntraQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM} IntraRefreshColumns={config.IntraRefreshColumns} QDropOff={config.QuantDropoff}");
@@ -58,7 +58,7 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
         var decoder = new VideoEncoder(config);
         
 
-        var frameWriter = new AsyncFrameWriter();
+        var frameWriter = new AsyncFrameWriter(_artifacts);
 
         var histBpp = new List<double>();
         var histPsnr = new List<double>();
@@ -74,7 +74,7 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
                 var bytes = FlameRecorder.Scope( "encode", () => encoder.Encode(frame));
                 var frameOut = FlameRecorder.Scope("decode", () => decoder.Decode(bytes));
 
-                frameWriter.Enqueue(frameOut.ToBitmap(), Path.Join(_artifacts, $"rec_{i + 1:D4}.png"));
+                frameWriter.Enqueue(frameOut.ToBitmap());
 
                 if (i > 10)
                 {

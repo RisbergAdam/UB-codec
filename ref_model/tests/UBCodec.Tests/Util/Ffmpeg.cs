@@ -1,7 +1,88 @@
+using System.Drawing;
 using CliWrap;
 using System.Runtime.InteropServices;
+using System.Text;
+using CliWrap.Exceptions;
 
 namespace UBCodec.Tests.Util;
+
+public class FfmpegFilter
+{
+    private List<string> _vf = new();
+
+    private string _input = "";
+
+    private int _count = 0;
+    
+    public string OutputFolder = "";
+    
+    public FfmpegFilter Scale(double scale)
+    {
+        _vf.Add($"scale=iw*{scale:F3}:ih*{scale:F3},");
+        return this;
+    }
+
+    public void CreateArguments(List<string> arguments)
+    {
+        if (_input != "")
+        {
+            arguments.AddRange(["-i", _input]);
+        }
+        
+        if (_vf.Count != 0)
+        {
+            arguments.AddRange(["-vf", string.Join(",", _vf)]);
+        }
+        
+        if (_count > 0)
+        {
+            arguments.AddRange(["-vframes", _count.ToString()]);
+        }
+
+        if (OutputFolder != "")
+        {
+            arguments.Add(Path.Join(OutputFolder, "frame_%04d.png"));
+        }
+    }
+
+    public FfmpegFilter SelectFrame(int index)
+    {
+        _vf.Add($"select=eq(n\\,{index}),");
+        _count = index;
+        return this;
+    }
+
+    public FfmpegFilter MaxFrames(int max)
+    {
+        _count = max;
+        return this;
+    }
+
+    public FfmpegFilter Crop(Rectangle rect)
+    {
+        _vf.Add($"crop={rect.Width}:{rect.Height}:{rect.X}:{rect.Y},");
+        return this;
+    }
+
+    public FfmpegFilter BlockAlign(int blockSize)
+    {
+        _vf.Add($"crop=iw-mod(iw\\,{blockSize}):ih-mod(ih\\,{blockSize}):0:0");
+        return this;
+    }
+    
+    public FfmpegFilter WithInput(string input)
+    {
+        _input = input;
+        return this;
+    }
+
+    public FfmpegFilter WithOutput(string folder)
+    {
+        OutputFolder = folder;
+        return this;
+    }
+    
+}
 
 public static class Ffmpeg
 {
@@ -11,10 +92,29 @@ public static class Ffmpeg
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? Path.Join(_root, "ffmpeg.exe")
             : "ffmpeg");
+
+    public static Task RunLogAsync(this Command command)
+    {
+        var stdErr = new StringBuilder();
+
+        try
+        {
+            Console.WriteLine($"running: ffmpeg {command.Arguments}");
+            return command
+                .WithStandardErrorPipe(PipeTarget.ToStringBuilder(stdErr))
+                .ExecuteAsync();
+        }
+        catch (CommandExecutionException ex)
+        {
+            Console.Error.WriteLine($"ffmpeg failed (exit code {ex.ExitCode}):");
+            Console.Error.WriteLine(stdErr.ToString());
+            throw;
+        }
+    }
     
     public static async Task<string> ExtractFrameAsync(string videoPath, int frameIndex, string outputPath)
     {
-        await Ffmpeg.Run
+        await Run
             .WithArguments([
                 "-y", "-i", videoPath,
                 "-vf", $"select=eq(n\\,{frameIndex})",
@@ -22,11 +122,32 @@ public static class Ffmpeg
                 outputPath
             ])
             .WithValidation(CommandResultValidation.ZeroExitCode)
-            .ExecuteAsync();
+            .RunLogAsync();
 
         return outputPath;
     }
-    
+
+    public static async Task<string[]> SplitVideo(Action<FfmpegFilter> builder)
+    {
+        var filter = new FfmpegFilter();
+        builder(filter);
+        var arguments = new List<string>(["-y"]);
+        filter.CreateArguments(arguments);
+        // arguments.Add(Path.Join(outputFolder, "frame_%04d.png"));
+        
+        await Run
+            .WithArguments(arguments)
+            .WithValidation(CommandResultValidation.ZeroExitCode)
+            .RunLogAsync();
+        
+        
+        
+        return Directory
+            .GetFiles(filter.OutputFolder, "frame_*.png")
+            .OrderBy(f => f)
+            .ToArray();
+    }
+
     public static async Task<string[]> SplitVideo(string inputVideo, string outputFolder, int maxFrames, double scaleDiv = 1, int blockSize = 0) {
         var vf = $"fps=60,scale=iw/{scaleDiv}:ih/{scaleDiv}";
         if (blockSize > 0)

@@ -210,7 +210,7 @@ public class EncoderCore(CodecConfig config)
     {
         using var _ = FlameRecorder.Scope("encoder_encodeBlock");
         
-        Info($"==== Starting Encode {frameSeq} ====");
+        Info($"==== Starting Encode {frameSeq} ({Region.X},{Region.Y}) ====");
         var blockMotion = config.EstimateMotion
             ? config.MotionEstimator.Estimate(_YBufferPrev, _YBuffer)
             : new EstimatedMotion
@@ -218,7 +218,7 @@ public class EncoderCore(CodecConfig config)
                 X = config.ReferenceBlockPadding,
                 Y = config.ReferenceBlockPadding
             };
-        // Info($"block motion for {Region.X} {Region.Y}: {blockMotion.X} {blockMotion.Y} error {blockMotion.Error}");
+        Info($"block motion: {blockMotion.X - config.ReferenceBlockPadding} {blockMotion.Y - config.ReferenceBlockPadding} error {blockMotion.Error}");
         var intraRefresh = IsIntraRefresh(frameSeq);
         
         var bitlist = new BitList();
@@ -339,7 +339,7 @@ public class EncoderCore(CodecConfig config)
         var xm = (int)((me.X - config.ReferenceBlockPadding) * 4f);
         var ym = (int)((me.Y - config.ReferenceBlockPadding) * 4f);
         
-        Info($"Write block motion: {xm} {ym}");
+        // Info($"Write block motion: {xm} {ym}");
         
         if (config.EstimateMotion)
         {

@@ -42,7 +42,7 @@ public class CodecPreset
         IntraRefreshColumns = 2,
     };
 
-    public static CodecPreset highQuality = new()
+    public static CodecPreset HighQuality = new()
     {
         // 1.58 BPP, 34.01 PSNR
         GolombM = 8,
@@ -52,7 +52,7 @@ public class CodecPreset
         IntraRefreshColumns = 2,
     };
 
-    public static CodecPreset lowQuality = new()
+    public static CodecPreset LowQuality = new()
     {
         // 0.617 BPP, 29.42 PSNR
         GolombM = 8,
@@ -62,7 +62,7 @@ public class CodecPreset
         IntraRefreshColumns = 2,
     };
         
-    public static CodecPreset assQuality = new()
+    public static CodecPreset AssQuality = new()
     {
         // 0.290 BPP, 26.2 PSNR
         GolombM = 8,

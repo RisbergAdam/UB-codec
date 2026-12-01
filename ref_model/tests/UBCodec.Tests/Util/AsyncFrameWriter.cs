@@ -6,19 +6,34 @@ namespace UBCodec.Tests.Util;
 
 public class AsyncFrameWriter
 {
-    private readonly BlockingCollection<(SKBitmap Bitmap, string Path)> _queue = new();
-    private readonly Thread _worker;
+    private string _outputDir;
+    private string _pattern;
+    private BlockingCollection<(SKBitmap Bitmap, string Path)> _queue = new();
+    private Thread _worker;
+    
+    private int _frameCounter;
     private Exception? _error;
 
-    public AsyncFrameWriter()
+    public AsyncFrameWriter(string outputDir, string pattern = "rec_{0:D4}.png")
     {
+        _outputDir = outputDir;
+        _pattern = pattern;
+
+        Directory.CreateDirectory(_outputDir);
+
         _worker = new Thread(WorkerLoop) { IsBackground = true, Name = "AsyncFrameWriter" };
         _worker.Start();
     }
 
-    public void Enqueue(SKBitmap bitmap, string path)
+    public string OutputPattern => Path.Join(_outputDir, string.Format(_pattern, "%04d"));
+
+    public void Enqueue(SKBitmap bitmap)
     {
-        _queue.Add((bitmap, path));
+        var index = _frameCounter++;
+        var fileName = string.Format(_pattern, index);
+        var fullPath = Path.Join(_outputDir, fileName);
+
+        _queue.Add((bitmap, fullPath));
     }
 
     /// <summary>Signals completion, waits for all queued frames to be written, surfaces any error.</summary>
