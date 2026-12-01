@@ -12,9 +12,9 @@ void Main()
     {
         BlockSize = 16,
         ReferenceBlockPadding = 4,
-        MotionEstimator = new NoopMotionEstimator(),
+        EstimateMotion = false,
         DCT = new DCTMatrix(),
-        Coder = new GolombRiceCoder
+        Coder = new GeminiRiceCoder
         {
             GolombM = 32
         },

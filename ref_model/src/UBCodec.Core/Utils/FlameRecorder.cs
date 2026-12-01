@@ -5,18 +5,48 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-public class FlameRecorder
+public sealed class FlameRecorder : IDisposable
 {
-    private readonly List<(int Frame, double At, string Type)> _events = new();
-    private readonly Dictionary<string, int> _ids = new();
+    private static readonly AsyncLocal<FlameRecorder?> _current = new();
+    
+    private readonly FlameRecorder? _previous;
+
+    private readonly List<(int Frame, double At, string Type)> _events = new(capacity: 16384);
+    
+    private readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);
+    
     private readonly List<string> _names = new();
+    
     private readonly long _t0 = Stopwatch.GetTimestamp();
+
+    public static FlameRecorder? Current => _current.Value;
 
     private double NowMs => (Stopwatch.GetTimestamp() - _t0) * 1000.0 / Stopwatch.Frequency;
 
-    public Cookie Scope([CallerMemberName] string name = "")
+    private FlameRecorder()
     {
-        if (!Enabled) return default;
+        _previous = _current.Value;
+        _current.Value = this;
+    }
+    
+    public static FlameRecorder Record() => new();
+    
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Cookie Scope([CallerMemberName] string name = "")
+    {
+        var recorder = _current.Value;
+        return recorder?.EnterScope(name) ?? default;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static T Scope<T>(string name, Func<T> action)
+    {
+        using var _ = Scope(name);
+        return action();
+    }
+
+    private Cookie EnterScope(string name)
+    {
         if (!_ids.TryGetValue(name, out int id))
         {
             id = _names.Count;
@@ -27,20 +57,18 @@ public class FlameRecorder
         return new Cookie(this, id);
     }
 
-    public T Scope<T>(string name, Func<T> action)
-    {
-        using var scope = Scope(name);
-        return action();
-    }
-    
-    public bool Enabled { get; set; } = false;
-
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Close(int id) => _events.Add((id, NowMs, "C"));
+
+    public void Dispose()
+    {
+        _current.Value = _previous;
+    }
 
     public readonly struct Cookie(FlameRecorder r, int id) : IDisposable
     {
-        private readonly FlameRecorder? _r = r;
-        public void Dispose() => _r?.Close(id);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Dispose() => r?.Close(id);
     }
 
     public void Save(string path)
@@ -64,6 +92,7 @@ public class FlameRecorder
         File.WriteAllText(path, JsonSerializer.Serialize(dto));
     }
 
+    #region Speedscope DTOs
     private sealed class SpeedscopeFile
     {
         [JsonPropertyName("$schema")]
@@ -120,4 +149,5 @@ public class FlameRecorder
         [JsonPropertyName("at")]
         public double At { get; set; }
     }
+    #endregion
 }

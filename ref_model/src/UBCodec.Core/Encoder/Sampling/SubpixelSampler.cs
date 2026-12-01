@@ -4,7 +4,6 @@ namespace UBCodec.Core.Encoder.Sampling;
 
 public class SubpixelSampler : ISampler
 {
-    public FlameRecorder Recorder { get; set; }
 
     private IntegerSampler _integerSampler = new IntegerSampler();
     
@@ -27,7 +26,7 @@ public class SubpixelSampler : ISampler
             return _integerSampler.Crop(input, x, y, size);
         }
         
-        using var _ = Recorder?.Scope("subpixel_crop");
+        using var _ = FlameRecorder.Scope("subpixel_crop");
         
         // Helper lambda for frame edge-clamping (sample extension)
         int Clamp(int v, int max) => Math.Clamp(v, 0, max - 1);
@@ -92,8 +91,6 @@ public class SubpixelSampler : ISampler
 
     public PlanarImage Crop(PlanarImage input, float x, float y, int size)
     {
-        _integerSampler.Recorder = Recorder;
-        
         var xd = x / input.ChromaDownsample;
         var yd = y / input.ChromaDownsample;
         var sd = size / input.ChromaDownsample;

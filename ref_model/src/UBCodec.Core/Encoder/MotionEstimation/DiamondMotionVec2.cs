@@ -6,7 +6,6 @@ namespace UBCodec.Core.Encoder.MotionEstimation;
 
 public class DiamondMotionVec2 : IMotionEstimator
 {
-    public FlameRecorder? Recorder { get; set; }
     
     // Downsample factor for the coarse pass of the hierarchical search.
     private const int DownsampleFactor = 8;
@@ -40,7 +39,7 @@ public class DiamondMotionVec2 : IMotionEstimator
 
     public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
     {
-        using var _ = Recorder?.Scope("Estimate_Diamond");
+        using var _ = FlameRecorder.Scope("Estimate_Diamond");
         
         // The buffers are byte[width, height] indexed [x, y] with x = first index.
         // Span2D maps span[a, b] == array[a, b], so the FIRST span index is x.
@@ -65,10 +64,10 @@ public class DiamondMotionVec2 : IMotionEstimator
         int coarseX = 0;
         int coarseY = 0;
 
-        var s = Recorder?.Scope("Downsample");
+        var s = FlameRecorder.Scope("Downsample");
         var coarseSource = DownsampleInto(source, ref _coarseSourceBuf);
         var coarseTemplate = DownsampleInto(template, ref _coarseTemplateBuf);
-        s?.Dispose();
+        s.Dispose();
 
         int coarsePadX = coarseSource.Height - coarseTemplate.Height;
         int coarsePadY = coarseSource.Width - coarseTemplate.Width;
@@ -182,7 +181,7 @@ public class DiamondMotionVec2 : IMotionEstimator
         int padX, int padY, int seedX, int seedY,
         ref long bestSad, ref int bestX, ref int bestY)
     {
-        using var _ = Recorder?.Scope("RunDiamond");
+        using var _ = FlameRecorder.Scope();
 
         int zx = padX / 2;
         int zy = padY / 2;

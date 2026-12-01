@@ -9,8 +9,6 @@ public class GeminiRiceCoder : ICoder
 {
     public int GolombM { get; set; } = 16;
     public int GolombZM { get; set; } = 4;
-    
-    public FlameRecorder? Recorder { get; set; }
 
     private static readonly (int x, int y)[] ZigZag8x8 =
     [
@@ -26,7 +24,7 @@ public class GeminiRiceCoder : ICoder
 
     public void Encode(int blockSize, int[,] input, BitList output)
     {
-        using var _ = Recorder?.Scope();
+        using var _ = FlameRecorder.Scope();
 
         int subBlocks = blockSize / 8;
         int totalSubBlocks = subBlocks * subBlocks;
@@ -181,7 +179,7 @@ public class GeminiRiceCoder : ICoder
 
     public void Decode(int blockSize, BitList bits, int[,] output)
     {
-        using var _ = Recorder?.Scope();
+        using var _ = FlameRecorder.Scope();
 
         Array.Clear(output, 0, output.Length);
 

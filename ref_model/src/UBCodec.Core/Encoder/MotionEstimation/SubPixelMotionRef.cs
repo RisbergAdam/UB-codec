@@ -8,11 +8,9 @@ public class SubPixelMotionRef : IMotionEstimator
 {
     public IMotionEstimator Estimator { get; set; }
     
-    public FlameRecorder? Recorder { get; set; }
-    
     public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
     {
-        using var _ = Recorder?.Scope("Estimate_SubPixel");
+        using var _ = FlameRecorder.Scope("Estimate_SubPixel");
         
         var intEstimate = Estimator.Estimate(source, template);
 

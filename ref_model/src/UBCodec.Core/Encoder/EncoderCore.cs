@@ -38,8 +38,6 @@ public class CodecConfig
     public int MotionVecK { get; set; } = 4;
     
     public LogLevel LogLevel { get; set; } = LogLevel.Info;
-
-    public FlameRecorder FlameRecorder { get; set; } = new();
 }
 
 public class EncoderCore(CodecConfig config)
@@ -86,7 +84,7 @@ public class EncoderCore(CodecConfig config)
     
     public void LoadBlock(PlanarImage prev, PlanarImage curr, Rectangle region)
     {
-        using var _ = config.FlameRecorder.Scope("encoder_loadBlock");
+        using var _ = FlameRecorder.Scope("encoder_loadBlock");
         
         Region = region;
         _rows = curr.Height / Region.Height;
@@ -194,7 +192,7 @@ public class EncoderCore(CodecConfig config)
     
     public void Encode(ByteStreamWriter byteStream, int frameSeq)
     {
-        using var _ = config.FlameRecorder.Scope("encoder_encodeBlock");
+        using var _ = FlameRecorder.Scope("encoder_encodeBlock");
         
         Info($"==== Starting Encode {frameSeq} ====");
         var blockMotion = config.EstimateMotion
@@ -262,7 +260,7 @@ public class EncoderCore(CodecConfig config)
         Info($"- overhead: {overhead*100.0:F2}%");
 
         byteStream.SetRegion("BLOCK_DATA");
-        using (config.FlameRecorder.Scope("encoder_writeBitArray"))
+        using (FlameRecorder.Scope("encoder_writeBitArray"))
         {
             byteStream.WriteBitArray(arr, small:true);
         }
@@ -299,7 +297,7 @@ public class EncoderCore(CodecConfig config)
 
     private void StoreBlock(PlanarImage target)
     {
-        using var _ = config.FlameRecorder.Scope("encoder_storeBlock");
+        using var _ = FlameRecorder.Scope("encoder_storeBlock");
         var D = config.UVDownsample;
 
         for (var y = 0; y < config.BlockSize; y++)
@@ -359,13 +357,13 @@ public class EncoderCore(CodecConfig config)
 
     private void ComputeResidual(byte[,] block, byte[,] blockPrev, int downsample, EstimatedMotion blockMotion, byte[,] output, bool intraRefresh)
     {
-        using var _ = config.FlameRecorder.Scope();
+        using var _ = FlameRecorder.Scope();
         
         var blockSize = block.GetLength(0);
         
         if (downsample > 1)
         {
-            using var s = config.FlameRecorder.Scope("Crop_round");
+            using var s = FlameRecorder.Scope("Crop_round");
             blockPrev = config.Sampler.Crop(blockPrev, 
                 (float) Math.Round(blockMotion.X / downsample), 
                 (float) Math.Round(blockMotion.Y / downsample),
@@ -373,7 +371,7 @@ public class EncoderCore(CodecConfig config)
         }
         else
         {
-            using var s = config.FlameRecorder.Scope("Crop_full");
+            using var s = FlameRecorder.Scope("Crop_full");
             blockPrev = config.Sampler.Crop(blockPrev, 
                 blockMotion.X, 
                 blockMotion.Y,
@@ -382,7 +380,7 @@ public class EncoderCore(CodecConfig config)
             
         // var sad = 0;
         
-        using (config.FlameRecorder.Scope("ComputeResidual_Diff"))
+        using (FlameRecorder.Scope("ComputeResidual_Diff"))
         {
             for (var y = 0; y < blockSize; y++)
             for (var x = 0; x < blockSize; x++)
@@ -408,12 +406,12 @@ public class EncoderCore(CodecConfig config)
 
     private void ApplyResidual(byte[,] blockPrev, byte[,] block, int downsample, EstimatedMotion blockMotion, bool intraRefresh)
     {
-        using var _ = config.FlameRecorder.Scope();
+        using var _ = FlameRecorder.Scope();
         var blockSize = block.GetLength(0);
         
         if (downsample > 1)
         {
-            using var s = config.FlameRecorder.Scope("Crop_round");
+            using var s = FlameRecorder.Scope("Crop_round");
             blockPrev = config.Sampler.Crop(blockPrev, 
                 (float) Math.Round(blockMotion.X / downsample), 
                 (float) Math.Round(blockMotion.Y / downsample),
@@ -421,7 +419,7 @@ public class EncoderCore(CodecConfig config)
         }
         else
         {
-            using var s = config.FlameRecorder.Scope("Crop_full");
+            using var s = FlameRecorder.Scope("Crop_full");
             blockPrev = config.Sampler.Crop(blockPrev, 
                 blockMotion.X, 
                 blockMotion.Y,
@@ -447,7 +445,7 @@ public class EncoderCore(CodecConfig config)
     
     private void Forward(int blockSize, byte[,] input, int[,] output)
     {
-        using var _ = config.FlameRecorder.Scope("encoder_dctForward");
+        using var _ = FlameRecorder.Scope("encoder_dctForward");
         var subBlocks = blockSize / 8;
         for (var yb = 0; yb < subBlocks; yb++)
         for (var xb = 0; xb < subBlocks; xb++)
@@ -460,7 +458,7 @@ public class EncoderCore(CodecConfig config)
 
     private void Inverse(int blockSize, int[,] input, byte[,] output)
     {
-        using var _ = config.FlameRecorder.Scope("encoder_dctInverse");
+        using var _ = FlameRecorder.Scope("encoder_dctInverse");
         var subBlocks = blockSize / 8;
         for (var yb = 0; yb < subBlocks; yb++)
         for (var xb = 0; xb < subBlocks; xb++)
@@ -473,7 +471,7 @@ public class EncoderCore(CodecConfig config)
 
     private void QuantizeCoefficients(int blockSize, int[,] workmem, bool intraRefresh, bool isChroma, bool inverse = false)
     {
-        using var _ = config.FlameRecorder.Scope();
+        using var _ = FlameRecorder.Scope();
         var Q = intraRefresh ? QIntra : QInter;
         var quality = intraRefresh ? config.IntraQuality : config.InterQuality;
         

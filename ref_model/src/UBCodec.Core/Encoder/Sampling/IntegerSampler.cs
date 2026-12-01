@@ -4,14 +4,13 @@ namespace UBCodec.Core.Encoder.Sampling;
 
 public class IntegerSampler : ISampler
 {
-    public FlameRecorder Recorder { get; set; }
     
     public byte[,] Crop(byte[,] input, float x, float y, int size)
     {
         var ix = (int)x;
         var iy = (int)y;
         
-        using var _ = Recorder?.Scope("int_crop");
+        using var _ = FlameRecorder.Scope("int_crop");
         
         var width = input.GetLength(0);
         var height = input.GetLength(1);
