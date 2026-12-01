@@ -4,7 +4,7 @@ using UBCodec.Core.Utils;
 
 namespace UBCodec.Core.Encoder;
 
-public class SoftwareEncoder(CodecConfig config)
+public class FrameProcessor(CodecConfig config)
 {
     public CodecConfig Config => config;
     

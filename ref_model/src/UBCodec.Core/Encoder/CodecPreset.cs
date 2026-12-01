@@ -1,7 +1,6 @@
 using Microsoft.CSharp.RuntimeBinder;
-using UBCodec.Core.Encoder;
 
-namespace UBCodec.Core.Utils;
+namespace UBCodec.Core.Encoder;
 
 public class CodecPreset
 {
@@ -17,7 +16,7 @@ public class CodecPreset
 
     public int GolombZM;
 
-    public void Apply(CodecConfig config)
+    public CodecConfig Apply(CodecConfig config)
     {
         config.InterQuality = InterQuality;
         config.IntraQuality = IntraQuality;
@@ -29,6 +28,8 @@ public class CodecPreset
             coder.GolombM = GolombM;
             coder.GolombZM = GolombZM;
         } catch (RuntimeBinderException) {}
+
+        return config;
     }
     
     public static CodecPreset PerfectQuality = new()

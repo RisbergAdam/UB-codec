@@ -1,133 +1,19 @@
 using CliWrap;
 using UBCodec.Core.Encoder;
-using UBCodec.Core.Encoder.ImageTransform;
-using UBCodec.Core.Encoder.MotionEstimation;
-using UBCodec.Core.Encoder.Sampling;
 using UBCodec.Core.Utils;
 using UBCodec.Tests.Util;
 using static UBCodec.Core.Utils.ImageUtils;
 
 namespace UBCodec.Tests.Encoder;
 
-class EncoderSide(CodecConfig config)
-{
-    private SoftwareEncoder _encoder = new(config);
-
-    public PlanarImage? _prev;
-    
-    private PlanarImage? _frameDecoded;
-
-    private int _frameSeq = 0;
-
-    public EncoderSide Initialize(PlanarImage frame)
-    {
-        _prev = frame;
-        return this;
-    }
-
-    public (int, int) BufferSize()
-    {
-        return (_prev.Width, _prev.Height);
-    }
-
-    public byte[] Encode(PlanarImage frame)
-    {
-        _prev ??= PlanarImage.FromSize(frame.Width, frame.Height, _encoder.Config.UVDownsample);
-        _frameDecoded ??= PlanarImage.FromSize(frame.Width, frame.Height, _encoder.Config.UVDownsample);
-
-        var data = FlameRecorder.Scope("encode_encode", () =>
-            _encoder.EncodeFrame(_prev, frame, _frameSeq));
-        
-        using (FlameRecorder.Scope("encode_decode"))
-        {
-            _encoder.DecodeFrame(_prev, _frameDecoded, data);
-        }
-        
-        (_frameDecoded, _prev) = (_prev, _frameDecoded);
-        _frameSeq++;
-
-        return data;
-    }
-}
-
-class DecoderSide(CodecConfig config, bool simulateFrameDrops = false)
-{
-    private SoftwareEncoder _encoder = new(config);
-    
-    private PlanarImage? _prev;
-    
-    private PlanarImage? _frameDecoded;
-
-    public DecoderSide Initialize(PlanarImage frame)
-    {
-        _prev = frame;
-        return this;
-    }
-
-    public PlanarImage Decode(byte[] payload)
-    {
-        var (frameSeq, width, height) = _encoder.DecodeHeader(new ByteStreamReader(payload));
-        
-        _prev ??= PlanarImage.FromSize(width, height, _encoder.Config.UVDownsample);
-        _frameDecoded ??= PlanarImage.FromSize(width, height, _encoder.Config.UVDownsample);
-
-        if (simulateFrameDrops && frameSeq % 7 == 0)
-        {
-            // Simulate frame drop
-        }
-        else
-        {
-            _encoder.DecodeFrame(_prev, _frameDecoded, payload);
-            (_frameDecoded, _prev) = (_prev, _frameDecoded);   
-        }
-
-        return _prev;
-    }
-}
-
 [Category("Integration")]
 [Explicit]
-public class SoftwareEncoderIntegrationTest
+public class SoftwareEncoderIntegrationTest : IntegrationTest
 {
-    private static string _root = Path.GetFullPath("../../../../..");
-
-    private static string _artifacts = Path.Join(_root, "artifacts", "integration_test");
-
-    [SetUp]
-    public void SetUp()
-    {
-        if (Directory.Exists(_artifacts))
-        {
-            Directory.Delete(_artifacts, true);
-        }
-        
-        Directory.CreateDirectory(_artifacts);
-    }
-
     [Test]
     public async Task SingleFrameTest()
     {        
-        var config = new CodecConfig
-        {
-            UVDownsample = 2,
-            BlockSize = 16,
-            InterQuality = 2,
-            ReferenceBlockPadding = 8,
-            EstimateMotion = true,
-            // MotionEstimator = new IntegerMotionVec(),
-            MotionEstimator = new SubPixelMotionRef
-            {
-                Estimator = new DiamondMotionVec()
-            },
-            DCT = new ButterflyTransform(),
-            Sampler = new SubpixelSampler(),
-            Coder = new GeminiRiceCoder
-            {
-                GolombM = 4,
-                GolombZM = 8,
-            },
-            LogLevel = LogLevel.Info
-        };
+        var config = CodecPreset.highQuality.Apply(CodecConfig.DefaultConfig);
 
         var frame1 = PlanarImage.FromBitmap(ImageUtils.BlockResize(ImageUtils.ReadPng(await Ffmpeg.ExtractFrameAsync(
             Path.Join(_root, "resources", "drone.mp4"), 0, 
@@ -137,11 +23,11 @@ public class SoftwareEncoderIntegrationTest
             Path.Join(_root, "resources", "drone.mp4"), 1,
             Path.Join(_root, "artifacts", "frame2.png"))), 32), config.UVDownsample);
 
-        var encoder = new EncoderSide(config).Initialize(frame1);
-        var decoder = new DecoderSide(config).Initialize(frame1);
+        var encoder = new VideoEncoder(config);
+        encoder.Initialize(frame1);
         
         var bytes = encoder.Encode(frame2);
-        var decoded = decoder.Decode(bytes);
+        var decoded = encoder.Decode(bytes);
 
         var fm = Distortion.CollectMetrics(frame2, decoded, bytes.Length);
         fm.PrintSummary();
@@ -154,28 +40,9 @@ public class SoftwareEncoderIntegrationTest
     public async Task VideoTest()
     {
         
-        // var preset = highQuality;
-        var preset = CodecPreset.assQuality;
-
         TestContext.Progress.WriteLine($"===== TEST =====");
 
-        var config = new CodecConfig
-        {
-            UVDownsample = 2,
-            BlockSize = 16,
-            ReferenceBlockPadding = 8,
-            EstimateMotion = true,
-            MotionEstimator = new SubPixelMotionRef
-            {
-                Estimator = new DiamondMotionVec2()
-            },
-            DCT = new ButterflyTransform(),
-            Sampler = new SubpixelSampler(),
-            Coder = new GeminiRiceCoder(),
-            LogLevel = LogLevel.Off,
-        };
-
-        preset.Apply(config);
+        var config = CodecPreset.lowQuality.Apply(CodecConfig.DefaultConfig);
         
         // var grc = (GolombRiceCoder)config.Coder;
         // TestContext.Progress.WriteLine($"- Codec: UVDownsample={config.UVDownsample} InterQuality={config.InterQuality} IntraQuality={config.IntraQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM} IntraRefreshColumns={config.IntraRefreshColumns} QDropOff={config.QuantDropoff}");
@@ -184,11 +51,12 @@ public class SoftwareEncoderIntegrationTest
             Path.Join(_root, "resources", "drone.mp4"),
             _artifacts,
             maxFrames:20,
-            scaleDiv:1,
+            scaleDiv:2,
             blockSize:config.BlockSize);
-
-        var encoder = new EncoderSide(config);
-        var decoder = new DecoderSide(config, simulateFrameDrops:false);
+        
+        var encoder = new VideoEncoder(config);
+        var decoder = new VideoEncoder(config);
+        
 
         var frameWriter = new AsyncFrameWriter();
 

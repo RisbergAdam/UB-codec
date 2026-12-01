@@ -1,7 +1,7 @@
 using System.Collections;
 using static UBCodec.Core.Utils.EncoderLog;
 
-namespace UBCodec.Core.Encoder;
+namespace UBCodec.Core.Utils;
 
 public class ByteStreamWriter
 {

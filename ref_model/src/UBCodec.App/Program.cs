@@ -20,7 +20,7 @@ void Main()
         },
     };
     
-    var encoder = new SoftwareEncoder(config);
+    var encoder = new FrameProcessor(config);
     
     string GetFramePath(int index, int padding = 0)
     {

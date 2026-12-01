@@ -1,6 +1,6 @@
 using System.Collections;
 
-namespace UBCodec.Core.Encoder;
+namespace UBCodec.Core.Utils;
 
 public class ByteStreamReader(byte[] _array)
 {

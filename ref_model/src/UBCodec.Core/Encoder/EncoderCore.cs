@@ -38,6 +38,22 @@ public class CodecConfig
     public int MotionVecK { get; set; } = 4;
     
     public LogLevel LogLevel { get; set; } = LogLevel.Info;
+    
+    public static CodecConfig DefaultConfig = new()
+    {
+        UVDownsample = 2,
+        BlockSize = 16,
+        ReferenceBlockPadding = 8,
+        EstimateMotion = true,
+        MotionEstimator = new SubPixelMotionRef
+        {
+            Estimator = new DiamondMotionVec2()
+        },
+        DCT = new ButterflyTransform(),
+        Sampler = new SubpixelSampler(),
+        Coder = new GeminiRiceCoder(),
+        LogLevel = LogLevel.Off,
+    };
 }
 
 public class EncoderCore(CodecConfig config)
