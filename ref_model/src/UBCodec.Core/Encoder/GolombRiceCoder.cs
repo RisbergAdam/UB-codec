@@ -5,54 +5,69 @@ using static UBCodec.Core.Utils.EncoderLog;
 
 public class GolombRiceCoder : ICoder
 {
-    public int GolombM { get; set; } = 64; // GR parameter for coefficient values
-    public int GolombZM { get; set; } = 64; // GR parameter for zero-run lengths
-
-    // Fixed GR parameter (used as the shift K) for median-mode fields.
-    // Both Encode and Decode must use this same value for a valid round-trip.
+    public int GolombCoefCount { get; set; } = 2; // GR parameter for coefficient values
+    public int GolombCoef { get; set; } = 8; // GR parameter for coefficient values
+    public int GolombZeroRun { get; set; } = 2; // GR parameter for zero-run lengths
+    
     private const int MedianK = 4;
 
     // ── coding modes (2-bit header) ───────────────────────────────────
     // 00 = all-zero, 01 = normal, 10 = median
     private enum CodingMode { AllZero = 0, Normal = 1, Median = 2 }
+    
+    private static readonly (int x, int y)[] ZigZag8x8 =
+    [
+        (0,0), (1,0), (0,1), (0,2), (1,1), (2,0), (3,0), (2,1),
+        (1,2), (0,3), (0,4), (1,3), (2,2), (3,1), (4,0), (5,0),
+        (4,1), (3,2), (2,3), (1,4), (0,5), (0,6), (1,5), (2,4),
+        (3,3), (4,2), (5,1), (6,0), (7,0), (6,1), (5,2), (4,3),
+        (3,4), (2,5), (1,6), (0,7), (1,7), (2,6), (3,5), (4,4),
+        (5,3), (6,2), (7,1), (7,2), (6,3), (5,4), (4,5), (3,6),
+        (2,7), (3,7), (4,6), (5,5), (6,4), (7,3), (7,4), (6,5),
+        (5,6), (4,7), (5,7), (6,6), (7,5), (7,6), (6,7), (7,7)
+    ];
 
     public void Encode(int blockSize, int[,] input, BitList output)
     {
         using var _ = FlameRecorder.Scope();
         
-        int total = blockSize * blockSize;
-        var flat = new int[total];
-        int ix = 0;
-
-        // Block-interleaved scan: for each (x,y) within an 8x8 tile,
-        // visit all sub-blocks before moving to the next (x,y)
-        for (int y = 0; y < 8; y++)
-        for (int x = 0; x < 8; x++)
+        for (int yb = 0; yb < blockSize / 8; yb++)
+        for (int xb = 0; xb < blockSize / 8; xb++)
         {
-            for (int yb = 0; yb < blockSize / 8; yb++)
-            for (int xb = 0; xb < blockSize / 8; xb++)
+            Trace($"Encode block {xb}, {yb}");
+            
+            int ix = 0;
+            var flat = new int[8*8];
+            var tuples = new List<(int, int)>();
+            int zeroes = 0;
+            
+            foreach (var (x, y) in ZigZag8x8)
             {
                 flat[ix++] = input[xb * 8 + x, yb * 8 + y];
             }
-        }
-        
-        int zeroes = 0;
-        var tuples = new List<(int, int)>();
-        
-        foreach (int coef in flat)
-        {
-            if (coef == 0)
+            
+            foreach (int coef in flat)
             {
-                zeroes++;
+                if (coef == 0)
+                {
+                    zeroes++;
+                }
+                else
+                {
+                    TraceInline($"({zeroes}, {coef}) ");
+                    tuples.Add((zeroes, coef));
+                    zeroes = 0;
+                }
             }
-            else
-            {
-                TraceInline($"({zeroes}, {coef}) ");
-                tuples.Add((zeroes, coef));
-                zeroes = 0;
-            }
-        }
+            
+            TraceInline($"count: {tuples.Count} ");
 
+            EncodeTuples(tuples, output);
+        }
+    }
+
+    private void EncodeTuples(List<(int, int)> tuples, BitList output)
+    {
         // ── mode detection ────────────────────────────────────────────
         CodingMode mode;
         int modeValue = 0;
@@ -71,8 +86,9 @@ public class GolombRiceCoder : ICoder
         }
         
         // Precompute log2 parameters once
-        int K_RUN = (int)Math.Log2(GolombZM);
-        int K_VAL = (int)Math.Log2(GolombM);
+        int K_RUN = (int)Math.Log2(GolombZeroRun);
+        int K_VAL = (int)Math.Log2(GolombCoef);
+        int K_COUNT = (int)Math.Log2(GolombCoefCount);
 
         switch (mode)
         {
@@ -97,23 +113,26 @@ public class GolombRiceCoder : ICoder
                 output.AddBit(1);
                 output.AddBit(1);
                 
-                output.WriteUGR(tuples.Count, K_RUN);
+                output.WriteUGR(tuples.Count, K_COUNT);
                 foreach (var (z, coef) in tuples)
                 {
                     output.WriteUGR(z, K_RUN);
-                    output.WriteGR(coef, K_VAL);
+                    if (Math.Abs(coef) == 1)
+                    {
+                        output.AddBit(1); // signal 1-coef
+                        output.AddBit(coef == 1 ? 1 : 0); // signal sign
+                    }
+                    else
+                    {
+                        output.AddBit(0);
+                        output.WriteGR(coef, K_VAL);
+                    }
                 }
+                
                 break;
         }
     }
-
-    // ── mode detection ─────────────────────────────────────────────────
-
-    /// <summary>
-    /// Detect whether to use median-mode. Mode = most frequent non-zero coefficient.
-    /// Returns true if sum of absolute deltas ≤ 10 AND all zero-runs are 0
-    /// (coefficients are contiguous with no zeros between them).
-    /// </summary>
+    
     private static bool TryDetectMode(List<(int z, int coeff)> tuples, out int modeValue)
     {
         modeValue = 0;
@@ -158,49 +177,54 @@ public class GolombRiceCoder : ICoder
     {
         using var _ = FlameRecorder.Scope();
         
-        int total = blockSize * blockSize;
-        var flat = new int[total];
-        int decoded = 0;
-
-        int K_RUN = (int)Math.Log2(GolombZM);
-        int K_VAL = (int)Math.Log2(GolombM);
-
-        if (bits.ReadBit() == 0)
+        for (int yb = 0; yb < blockSize / 8; yb++)
+        for (int xb = 0; xb < blockSize / 8; xb++)
         {
-            // case CodingMode.AllZero
-        }
-        else if (bits.ReadBit() == 0)
-        {
-            // case CodingMode.Median
-            // These three fields are encoded with the fixed MedianK parameter (see Encode).
-            int modeValue = bits.ReadGR(MedianK);
-            int count = bits.ReadUGR(MedianK);
+            var flat = new int[8*8];
+            int decoded = 0;
 
-            for (int i = 0; i < count; i++)
-                flat[decoded++] = modeValue;
-        }
-        else
-        {
-            // case CodingMode.Normal
-            int count = bits.ReadUGR(K_RUN);
-            for (int i = 0; i < count; i++)
+            int K_RUN = (int)Math.Log2(GolombZeroRun);
+            int K_VAL = (int)Math.Log2(GolombCoef);
+            int K_COUNT = (int)Math.Log2(GolombCoefCount);
+
+            if (bits.ReadBit() == 0)
             {
-                int run = bits.ReadUGR(K_RUN);
-                for (int j = 0; j < run; j++)
-                    flat[decoded++] = 0;
-
-                flat[decoded++] = bits.ReadGR(K_VAL);
+                // case CodingMode.AllZero
             }
-        }
+            else if (bits.ReadBit() == 0)
+            {
+                // case CodingMode.Median
+                // These three fields are encoded with the fixed MedianK parameter (see Encode).
+                int modeValue = bits.ReadGR(MedianK);
+                int count = bits.ReadUGR(MedianK);
 
-
-        // ── inverse block-interleaved scan ─────────────────────────────────
-        int ix = 0;
-        for (int y = 0; y < 8; y++)
-        for (int x = 0; x < 8; x++)
-        {
-            for (int yb = 0; yb < blockSize / 8; yb++)
-            for (int xb = 0; xb < blockSize / 8; xb++)
+                for (int i = 0; i < count; i++)
+                    flat[decoded++] = modeValue;
+            }
+            else
+            {
+                // case CodingMode.Normal
+                int count = bits.ReadUGR(K_COUNT);
+                
+                for (int i = 0; i < count; i++) {
+                    int run = bits.ReadUGR(K_RUN);
+                    for (int j = 0; j < run; j++)
+                        flat[decoded++] = 0;
+                    
+                    int isOne = bits.ReadBit();
+                    if (isOne == 1)
+                    {
+                        flat[decoded++] = bits.ReadBit() == 1 ? 1 : -1;
+                    }
+                    else
+                    {
+                        flat[decoded++] = bits.ReadGR(K_VAL);
+                    }
+                }
+            }
+            
+            int ix = 0;
+            foreach (var (x, y) in ZigZag8x8)
             {
                 output[xb * 8 + x, yb * 8 + y] = flat[ix++];
             }
