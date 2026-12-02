@@ -19,7 +19,7 @@ public class CodecConfig
     
     public int UVDownsample { get; set; } = 2;
 
-    public int QuantDropoff { get; set; } = 2;
+    public int QuantDropoff { get; set; } = 0;
     
     public int BlockSize { get; set; }
     
@@ -39,7 +39,7 @@ public class CodecConfig
     
     public LogLevel LogLevel { get; set; } = LogLevel.Info;
     
-    public static CodecConfig DefaultConfig = new()
+    public static CodecConfig DefaultConfig() => new()
     {
         UVDownsample = 2,
         BlockSize = 16,
@@ -230,7 +230,7 @@ public class EncoderCore(CodecConfig config)
         ComputeResidual(_YBuffer, _YBufferPrev, 1, blockMotion, output: _workmem1, intraRefresh);
         Forward(config.BlockSize, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize, _workmem2, intraRefresh, false);
-        Debug("Coding Y");
+        Debug("- Coding Y");
         config.Coder.Encode(config.BlockSize, _workmem2, output: bitlist);
         
         var l1 = bitlist.Count;
@@ -239,7 +239,7 @@ public class EncoderCore(CodecConfig config)
         ComputeResidual(_CoBuffer, _CoBufferPrev, config.UVDownsample, blockMotion, output: _workmem1, intraRefresh);
         Forward(config.BlockSize/config.UVDownsample, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true);
-        Debug("Coding Co");
+        Debug("- Coding Co");
         config.Coder.Encode(config.BlockSize/config.UVDownsample, _workmem2, output: bitlist);
         
         var l2 = bitlist.Count;
@@ -248,7 +248,7 @@ public class EncoderCore(CodecConfig config)
         ComputeResidual(_CgBuffer, _CgBufferPrev, config.UVDownsample, blockMotion, output: _workmem1, intraRefresh);
         Forward(config.BlockSize/config.UVDownsample, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true);
-        Debug("Coding Cg");
+        Debug("- Coding Cg");
         config.Coder.Encode(config.BlockSize/config.UVDownsample, _workmem2, output: bitlist);
         
         var l3 = bitlist.Count;

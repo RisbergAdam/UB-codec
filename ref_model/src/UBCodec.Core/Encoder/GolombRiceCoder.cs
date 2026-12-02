@@ -113,11 +113,24 @@ public class GolombRiceCoder : ICoder
                 output.AddBit(1);
                 output.AddBit(1);
                 
-                output.WriteUGR(tuples.Count, K_COUNT);
+                output.WriteUGR(tuples.Count - 1, K_COUNT);
+                
+                bool allOnes = true;
+                foreach (var (_, coef) in tuples)
+                {
+                    if (Math.Abs(coef) != 1) { allOnes = false; break; }
+                }
+                output.AddBit(allOnes ? 1 : 0);
+
                 foreach (var (z, coef) in tuples)
                 {
                     output.WriteUGR(z, K_RUN);
-                    if (Math.Abs(coef) == 1)
+
+                    if (allOnes)
+                    {
+                        output.AddBit(coef == 1 ? 1 : 0);
+                    }
+                    else if (Math.Abs(coef) == 1)
                     {
                         output.AddBit(1); // signal 1-coef
                         output.AddBit(coef == 1 ? 1 : 0); // signal sign
@@ -125,10 +138,11 @@ public class GolombRiceCoder : ICoder
                     else
                     {
                         output.AddBit(0);
-                        output.WriteGR(coef, K_VAL);
+                        output.AddBit(coef > 0 ? 1 : 0); // sign bit
+                        // |coef| is guaranteed >= 2, so shift down by 2
+                        output.WriteUGR(Math.Abs(coef) - 2, Math.Max(0, K_VAL - 1));
                     }
                 }
-                
                 break;
         }
     }
@@ -204,21 +218,24 @@ public class GolombRiceCoder : ICoder
             else
             {
                 // case CodingMode.Normal
-                int count = bits.ReadUGR(K_COUNT);
-                
-                for (int i = 0; i < count; i++) {
+                int count = bits.ReadUGR(K_COUNT) + 1;
+                bool allOnes = bits.ReadBit() == 1;
+    
+                for (int i = 0; i < count; i++)
+                {
                     int run = bits.ReadUGR(K_RUN);
                     for (int j = 0; j < run; j++)
                         flat[decoded++] = 0;
-                    
-                    int isOne = bits.ReadBit();
-                    if (isOne == 1)
+        
+                    if (allOnes || bits.ReadBit() == 1)
                     {
                         flat[decoded++] = bits.ReadBit() == 1 ? 1 : -1;
                     }
                     else
                     {
-                        flat[decoded++] = bits.ReadGR(K_VAL);
+                        int sign = bits.ReadBit() == 1 ? 1 : -1;
+                        int abs = bits.ReadUGR(Math.Max(0, K_VAL - 1)) + 2;
+                        flat[decoded++] = sign * abs;
                     }
                 }
             }
