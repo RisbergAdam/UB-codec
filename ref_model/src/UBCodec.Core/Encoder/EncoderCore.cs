@@ -51,7 +51,12 @@ public class CodecConfig
         },
         DCT = new ButterflyTransform(),
         Sampler = new SubpixelSampler(),
-        Coder = new GeminiRiceCoder(),
+        Coder = new GolombRiceCoder()
+        {
+            GolombCoefCount = 4,
+            GolombCoef = 4,
+            GolombZeroRun = 2,
+        },
         LogLevel = LogLevel.Off,
     };
 }
@@ -274,8 +279,7 @@ public class EncoderCore(CodecConfig config)
         Info($"- co: {coSize*100.0:F2}%");
         Info($"- cg: {cgSize*100.0:F2}%");
         Info($"- overhead: {overhead*100.0:F2}%");
-
-        byteStream.SetRegion("BLOCK_DATA");
+        
         using (FlameRecorder.Scope("encoder_writeBitArray"))
         {
             byteStream.WriteBitArray(arr, small:true);

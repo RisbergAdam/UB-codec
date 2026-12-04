@@ -52,6 +52,12 @@ public class FfmpegFilter
         return this;
     }
 
+    public FfmpegFilter SkipFrames(int count)
+    {
+        _vf.Add($"select='gte(n,{count})'");
+        return this;
+    }
+
     public FfmpegFilter MaxFrames(int max)
     {
         _count = max;
@@ -133,14 +139,11 @@ public static class Ffmpeg
         builder(filter);
         var arguments = new List<string>(["-y"]);
         filter.CreateArguments(arguments);
-        // arguments.Add(Path.Join(outputFolder, "frame_%04d.png"));
         
         await Run
             .WithArguments(arguments)
             .WithValidation(CommandResultValidation.ZeroExitCode)
             .RunLogAsync();
-        
-        
         
         return Directory
             .GetFiles(filter.OutputFolder, "frame_*.png")

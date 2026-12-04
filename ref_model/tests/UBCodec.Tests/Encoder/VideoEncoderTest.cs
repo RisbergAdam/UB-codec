@@ -10,11 +10,36 @@ public class VideoEncoderTest : IntegrationTest
     [Test]
     public async Task Test()
     {
-        var config = CodecConfig.DefaultConfig;
-        config.Coder = new GolombRiceCoder();
-        CodecPreset.LowQuality.Apply(config);
+        var config = CodecConfig.DefaultConfig();
+
+        config.InterQuality = 2;
+        config.IntraQuality = 4;
+        config.IntraRefreshColumns = 2;
         
-        config.LogLevel = LogLevel.Trace;
+        // - Avg BPP: 0,511
+        config.Coder = new GolombRiceCoder()
+        {
+            GolombCoefCount = 4,
+            GolombCoef = 4,
+            GolombZeroRun = 2,
+        };
+        
+        // - Avg BPP: 0,692
+        
+        /*config.Coder = new GolombRiceCoder2()
+        {
+            GolombM = 8,
+            GolombZM = 2
+        };*/
+        
+        // - Avg BPP: 0,538
+        /*config.Coder = new GeminiRiceCoder()
+        {
+            GolombM = 8,
+            GolombZM = 2
+        };*/
+        
+        config.LogLevel = LogLevel.Off;
         
         var encoder = new VideoEncoder(config);
         
@@ -22,6 +47,7 @@ public class VideoEncoderTest : IntegrationTest
             .WithInput(Path.Join(_root, "resources", "drone.mp4"))
             .WithOutput(_artifacts)
             .MaxFrames(20)
+            .SkipFrames(200)
             .Crop(new Rectangle()
             {
                 X = 900,
@@ -36,12 +62,29 @@ public class VideoEncoderTest : IntegrationTest
 
         using var _ = FlameRecorder.Record();
         
+        var histBpp = new List<double>();
+        var histPsnr = new List<double>();
+        
         await foreach (var (i, frame) in frameReader.ReadAllAsync(files))
         {
             TestContext.Progress.WriteLine($"frame {i}/{files.Length}");
-            encoder.Encode(frame);
-            frameWriter.Enqueue(encoder.Reference!.ToBitmap());
+            
+            var packet = encoder.Encode(frame);
+            var reconstructed = encoder.Reference!;
+            frameWriter.Enqueue(reconstructed.ToBitmap());
+            
+            if (i >= 3) {
+                config.LogLevel = LogLevel.Trace;
+                var fm = Distortion.CollectMetrics(frame, reconstructed, packet.Length);
+                histBpp.Add(fm.Bpp);
+                histPsnr.Add(fm.WeightedPsnr);
+            }
+            
         }
+        
+        TestContext.Progress.WriteLine("Average frame metrics:");
+        TestContext.Progress.WriteLine($"- Avg BPP: {histBpp.Average():F3}");
+        TestContext.Progress.WriteLine($"- Avg Weighted PSNR: {histPsnr.Average():F2} dB");
         
         FlameRecorder.Current?.Save(Path.Join(_root, "flame_recording.json"));
 

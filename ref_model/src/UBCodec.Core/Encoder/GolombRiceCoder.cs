@@ -68,123 +68,49 @@ public class GolombRiceCoder : ICoder
 
     private void EncodeTuples(List<(int, int)> tuples, BitList output)
     {
-        // ── mode detection ────────────────────────────────────────────
-        CodingMode mode;
-        int modeValue = 0;
-
         if (tuples.Count == 0)
         {
-            mode = CodingMode.AllZero;
-        }
-        else if (TryDetectMode(tuples, out modeValue))
-        {
-            mode = CodingMode.Median;
-        }
-        else
-        {
-            mode = CodingMode.Normal;
+            Debug("All-zero mode");
+            output.AddBit(0);
+            return;
         }
         
-        // Precompute log2 parameters once
         int K_RUN = (int)Math.Log2(GolombZeroRun);
         int K_VAL = (int)Math.Log2(GolombCoef);
         int K_COUNT = (int)Math.Log2(GolombCoefCount);
-
-        switch (mode)
+        
+        Debug($"Normal mode ({tuples.Count})");
+        output.AddBit(1);
+        output.WriteUGR(tuples.Count - 1, K_COUNT);
+        
+        bool allOnes = true;
+        foreach (var (_, coef) in tuples)
         {
-            case CodingMode.AllZero:
-                Debug("All-zero mode");
-                output.AddBit(0);
-                break;
-
-            case CodingMode.Median:
-                Debug($"Median mode ({modeValue}, {tuples.Count})");
-                
-                output.AddBit(1);
-                output.AddBit(0);
-                
-                output.WriteGR(modeValue, MedianK);
-                output.WriteUGR(tuples.Count, MedianK);
-                break;
-
-            case CodingMode.Normal:
-                Debug($"Normal mode ({tuples.Count})");
-                
-                output.AddBit(1);
-                output.AddBit(1);
-                
-                output.WriteUGR(tuples.Count - 1, K_COUNT);
-                
-                bool allOnes = true;
-                foreach (var (_, coef) in tuples)
-                {
-                    if (Math.Abs(coef) != 1) { allOnes = false; break; }
-                }
-                output.AddBit(allOnes ? 1 : 0);
-
-                foreach (var (z, coef) in tuples)
-                {
-                    output.WriteUGR(z, K_RUN);
-
-                    if (allOnes)
-                    {
-                        output.AddBit(coef == 1 ? 1 : 0);
-                    }
-                    else if (Math.Abs(coef) == 1)
-                    {
-                        output.AddBit(1); // signal 1-coef
-                        output.AddBit(coef == 1 ? 1 : 0); // signal sign
-                    }
-                    else
-                    {
-                        output.AddBit(0);
-                        output.AddBit(coef > 0 ? 1 : 0); // sign bit
-                        // |coef| is guaranteed >= 2, so shift down by 2
-                        output.WriteUGR(Math.Abs(coef) - 2, Math.Max(0, K_VAL - 1));
-                    }
-                }
-                break;
+            if (Math.Abs(coef) != 1) { allOnes = false; break; }
         }
-    }
-    
-    private static bool TryDetectMode(List<(int z, int coeff)> tuples, out int modeValue)
-    {
-        modeValue = 0;
+        output.AddBit(allOnes ? 1 : 0);
 
-        if (tuples.Count == 0)
-            return false;
-
-        // median-mode only valid when no zeros between non-zero coeffs
-        foreach (var (z, _) in tuples)
+        foreach (var (z, coef) in tuples)
         {
-            if (z != 0)
-                return false;
-        }
+            output.WriteUGR(z, K_RUN);
 
-        var histogram = new Dictionary<int, int>();
-        foreach (var (_, coeff) in tuples)
-        {
-            histogram.TryGetValue(coeff, out int c);
-            histogram[coeff] = c + 1;
-        }
-
-        // most frequent non-zero coefficient
-        int bestCount = 0;
-        foreach (var kv in histogram)
-        {
-            if (kv.Value > bestCount)
+            if (allOnes)
             {
-                bestCount = kv.Value;
-                modeValue = kv.Key;
+                output.AddBit(coef == 1 ? 1 : 0);
+            }
+            else if (Math.Abs(coef) == 1)
+            {
+                output.AddBit(1); // signal 1-coef
+                output.AddBit(coef == 1 ? 1 : 0); // signal sign
+            }
+            else
+            {
+                output.AddBit(0);
+                output.AddBit(coef > 0 ? 1 : 0); // sign bit
+                // |coef| is guaranteed >= 2, so shift down by 2
+                output.WriteUGR(Math.Abs(coef) - 2, Math.Max(0, K_VAL - 1));
             }
         }
-
-        // sum of absolute deltas from mode
-        int error = 0;
-        foreach (var (_, coeff) in tuples)
-            error += Math.Abs(coeff - modeValue);
-
-        return error <= 10;
     }
 
     public void Decode(int blockSize, BitList bits, int[,] output)
@@ -204,16 +130,6 @@ public class GolombRiceCoder : ICoder
             if (bits.ReadBit() == 0)
             {
                 // case CodingMode.AllZero
-            }
-            else if (bits.ReadBit() == 0)
-            {
-                // case CodingMode.Median
-                // These three fields are encoded with the fixed MedianK parameter (see Encode).
-                int modeValue = bits.ReadGR(MedianK);
-                int count = bits.ReadUGR(MedianK);
-
-                for (int i = 0; i < count; i++)
-                    flat[decoded++] = modeValue;
             }
             else
             {

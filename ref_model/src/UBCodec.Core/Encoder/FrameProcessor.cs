@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Drawing;
 using UBCodec.Core.Utils;
 
@@ -6,8 +5,6 @@ namespace UBCodec.Core.Encoder;
 
 public class FrameProcessor(CodecConfig config)
 {
-    public CodecConfig Config => config;
-    
     private EncoderCore _core = new(config);
     
     public byte[] EncodeFrame(PlanarImage prev, PlanarImage curr, int frameSeq)
@@ -30,10 +27,12 @@ public class FrameProcessor(CodecConfig config)
                 config.BlockSize,
                 config.BlockSize);
             _core.LoadBlock(prev, curr, region);
+            byteStream.SetRegion($"BLOCK\t{xBlock}\t{yBlock}");
             _core.Encode(byteStream, frameSeq);
-            byteStream.PrintStatistics();
-            byteStream.ResetStatistics();
         }
+        
+        // byteStream.PrintStatistics();
+        byteStream.ResetStatistics();
         
         var bytes = byteStream.GetArray();
         

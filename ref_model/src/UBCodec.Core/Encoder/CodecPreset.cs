@@ -56,7 +56,7 @@ public class CodecPreset
     {
         // 0.617 BPP, 29.42 PSNR
         GolombM = 8,
-        GolombZM = 4,
+        GolombZM = 2,
         InterQuality = 2,
         IntraQuality = 4,
         IntraRefreshColumns = 2,

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using UBCodec.Core.Encoder;
 using UBCodec.Core.Utils;
 
@@ -9,7 +10,7 @@ public class GolombRiceCoderTest
     [Test]
     public void CodePerfTest()
     {
-        var coder = new GeminiRiceCoder();
+        var coder = new GolombRiceCoder();
         
         int[,] data1 =
         {
@@ -117,13 +118,18 @@ public class GolombRiceCoderTest
 
         var results = new List<(int, int, int)>();
 
-        foreach (var p1 in new List<int>([2, 4, 8, 16, 32, 64, 128, 256, 512]))
-        foreach (var p2 in new List<int>([2, 4, 8, 16, 32, 64, 128, 256, 512]))
+        EncoderLog.Level = LogLevel.Trace;
+
+        var p1 = 8;
+        var p2 = 4;
+
+        // foreach (var p1 in new List<int>([2, 4, 8, 16, 32, 64, 128, 256, 512]))
+        // foreach (var p2 in new List<int>([2, 4, 8, 16, 32, 64, 128, 256, 512]))
         {
-            var coder = new GeminiRiceCoder()
+            var coder = new GolombRiceCoder()
             {
-                GolombM = p1,
-                GolombZM = p2
+                GolombCoef = p1,
+                GolombZeroRun = p2
             };
             var bits = new BitList();
             coder.Encode(blockSize, data1, bits);
@@ -141,12 +147,6 @@ public class GolombRiceCoderTest
             }
         }
         
-        results.Sort((a, b) => a.Item1.CompareTo(b.Item1));
-
-        foreach (var (size, p1, p2) in results)
-        {
-            Console.WriteLine($"Params: GolombM {p1} GolombZM {p2} size: {size}");
-        }
     }
     
     [Test]
@@ -165,9 +165,9 @@ public class GolombRiceCoderTest
         };
         
 
-        var coder = new GeminiRiceCoder()
+        var coder = new GolombRiceCoder()
         {
-            GolombM = 32
+            GolombCoef = 32
         };
         var bits = new BitList();
         coder.Encode(8, data1, bits);
@@ -199,7 +199,7 @@ public class GolombRiceCoderTest
             { 0,0,0,0,0,0,0,0 },
         };
 
-        var coder = new GeminiRiceCoder();
+        var coder = new GolombRiceCoder();
         var bits = new BitList();
         coder.Encode(8, data, bits);
 
@@ -230,7 +230,7 @@ public class GolombRiceCoderTest
             { 0,0,0,0,0,0,0,0 },
         };
 
-        var coder = new GeminiRiceCoder();
+        var coder = new GolombRiceCoder();
         var bits = new BitList();
         coder.Encode(8, data, bits);
         Console.WriteLine($"Coded bits: {bits.Count}");
@@ -275,7 +275,7 @@ public class GolombRiceCoderTest
             { 6,6,6,6,6,6,6,6 },
         };
 
-        var coder = new GeminiRiceCoder();
+        var coder = new GolombRiceCoder();
         var bits = new BitList();
         coder.Encode(8, data, bits);
 
@@ -305,7 +305,7 @@ public class GolombRiceCoderTest
             { 0,0,0,0,0,0,0,0 },
         };
 
-        var coder = new GeminiRiceCoder();
+        var coder = new GolombRiceCoder();
         var bits = new BitList();
         coder.Encode(8, data, bits);
 
@@ -346,10 +346,10 @@ public class GolombRiceCoderTest
         foreach (var m in new List<int>([2, 4, 8, 16, 32, 64]))
         foreach (var zm in new List<int>([2, 4, 8, 16, 32, 64]))
         {
-            var coder = new GeminiRiceCoder()
+            var coder = new GolombRiceCoder()
             {
-                GolombM = m,
-                GolombZM = zm
+                GolombCoef = m,
+                GolombZeroRun = zm
             };
 
             EncoderLog.Level = LogLevel.Trace;
@@ -358,5 +358,55 @@ public class GolombRiceCoderTest
             
             Console.WriteLine($"Test M: {m} ZM: {zm} bites: {bits.Count}");
         }
+    }
+
+    [Test]
+    public void OneCoeffsTest()
+    {
+        EncoderLog.Level = LogLevel.Trace;
+        var data = DataFromTuples(16, "(1, 1) (0, -1) (11, 1) (50, 1) (3, 2) (6, -1)");
+        
+        var coder = new GolombRiceCoder();
+        var bitlist = new BitList();
+        
+        coder.Encode(16, data, bitlist);
+    }
+
+    private int[,] DataFromTuples(int blockSize, string input)
+    {
+        List<(int, int)> tuples = Regex.Matches(input, @"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)")
+            .Select(m => (
+                int.Parse(m.Groups[1].Value),
+                int.Parse(m.Groups[2].Value)
+            ))
+            .ToList();
+        
+        int total = blockSize * blockSize;
+        var flat = new int[total];
+        int ix = 0;
+        
+        foreach (var (zeroes, coef) in tuples)
+        {
+            if (zeroes < 0 || ix + zeroes >= total)
+                throw new ArgumentOutOfRangeException(nameof(tuples), "Run exceeds block size.");
+
+            ix += zeroes;
+            flat[ix++] = coef;
+        }
+        
+        var matrix = new int[blockSize, blockSize];
+        ix = 0;
+
+        for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++)
+        {
+            for (int yb = 0; yb < blockSize / 8; yb++)
+            for (int xb = 0; xb < blockSize / 8; xb++)
+            {
+                matrix[xb * 8 + x, yb * 8 + y] = flat[ix++];
+            }
+        }
+
+        return matrix;
     }
 }
