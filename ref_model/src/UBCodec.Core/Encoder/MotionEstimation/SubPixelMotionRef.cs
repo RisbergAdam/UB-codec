@@ -1,86 +1,80 @@
-using CommunityToolkit.HighPerformance;
-using UBCodec.Core.Encoder.Sampling;
-using UBCodec.Core.Utils;
-
 namespace UBCodec.Core.Encoder.MotionEstimation;
+
+using System;
+using CommunityToolkit.HighPerformance;
+using Sampling;
+using Utils;
 
 public class SubPixelMotionRef : IMotionEstimator
 {
-    public IMotionEstimator Estimator { get; set; }
-    
+    public IMotionEstimator IntegerEstimator { get; set; }
+
+    private readonly SubpixelSampler _sampler = new();
+
+    private const int SearchSteps = 4;
+
     public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
     {
-        using var _ = FlameRecorder.Scope("Estimate_SubPixel");
-        
-        var intEstimate = Estimator.Estimate(source, template);
+        using var _ = FlameRecorder.Scope("Estimate_SubPixel_Ref");
 
-        if (intEstimate.Error <= 3f) return intEstimate;
-        
-        // compute gradients
-        var size = template.Height;
-        
-        var Ix = new int[size-2, size-2];
-        var Iy = new int[size-2, size-2];
-        var It = new int[size-2, size-2];
+        var intEstimate = IntegerEstimator.Estimate(source, template);
 
-        for (var y = 0; y < size - 2; y++)
-        for (var x = 0; x < size - 2; x++)
+        int size = template.Height;
+        int sourceWidth = source.Width;
+        int sourceHeight = source.Height;
+        
+        byte[,] sourceArray = source.ToArray();
+
+        float bestX = intEstimate.X;
+        float bestY = intEstimate.Y;
+        float bestError = float.MaxValue;
+        
+        for (int dy = -SearchSteps; dy <= SearchSteps; dy++)
+        for (int dx = -SearchSteps; dx <= SearchSteps; dx++)
         {
-            var x1 = 1 + x; var y1 = 1 + y;
-            Ix[x, y] = (template[x1 - 1, y1] - template[x1 + 1, y1])/2;
-            Iy[x, y] = (template[x1, y1 - 1] - template[x1, y1 + 1])/2;
-            It[x, y] = template[x1, y1] - source[x1 + (int) intEstimate.X, y1 + (int) intEstimate.Y];
-        }
-        
-        // accumulate gradients
-        float Sxx = 0.0f;
-        float Syy = 0.0f;
-        float Sxy = 0.0f;
-        float Sxt = 0.0f;
-        float Syt = 0.0f;
+            float candidateX = intEstimate.X + (dx * 0.25f);
+            float candidateY = intEstimate.Y + (dy * 0.25f);
+            
+            if (candidateX < 0 || candidateY < 0 ||
+                candidateX + size > sourceWidth ||
+                candidateY + size > sourceHeight)
+            {
+                continue;
+            }
+            
+            byte[,] candidateBlock = _sampler.Crop(sourceArray, candidateX, candidateY, size);
 
-        // 1. Accumulate gradient products over the N x N block
-        for (int y = 0; y < size-2; y++)
-        for (int x = 0; x < size-2; x++)
-        {
-            float ix = Ix[x, y];
-            float iy = Iy[x, y];
-            float it = It[x, y];
+            float error = ComputeBlockError(candidateBlock, template, size);
 
-            Sxx += ix * ix;
-            Syy += iy * iy;
-            Sxy += ix * iy;
-            Sxt += ix * it;
-            Syt += iy * it;
+            if (error < bestError)
+            {
+                bestError = error;
+                bestX = candidateX;
+                bestY = candidateY;
+            }
         }
 
-        // 2. Compute the determinant of the 2x2 ATA matrix
-        float det = (Sxx * Syy) - (Sxy * Sxy);
-
-        if (det < 0.000001f)
+        return new EstimatedMotion
         {
-            return intEstimate;
-        }
-        
-        float invDet = 1.0f / det;
-
-        float deltaX = (-Syy * Sxt + Sxy * Syt) * invDet;
-        float deltaY = ( Sxy * Sxt - Sxx * Syt) * invDet;
-
-        // 5. Clamp the result: fractional offset from integer match should be within [-1.0, +1.0]
-        deltaX = Math.Clamp(deltaX, -1.0f, 1.0f);
-        deltaY = Math.Clamp(deltaY, -1.0f, 1.0f);
-        
-        float quarterPelX = MathF.Round(deltaX * 4.0f) / 4.0f;
-        float quarterPelY = MathF.Round(deltaY * 4.0f) / 4.0f;
-        
-        var em = new EstimatedMotion
-        {
-            X = intEstimate.X + quarterPelX,
-            Y = intEstimate.Y + quarterPelY,
-            Error =  intEstimate.Error,
+            X = bestX,
+            Y = bestY,
+            Error = bestError
         };
+    }
 
-        return em;
+    private static float ComputeBlockError(byte[,] candidate, Span2D<byte> template, int size)
+    {
+        float totalError = 0.0f;
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                int diff = template[x, y] - candidate[x, y];
+                totalError += Math.Abs(diff);
+            }
+        }
+
+        return totalError / (size * size);
     }
 }
