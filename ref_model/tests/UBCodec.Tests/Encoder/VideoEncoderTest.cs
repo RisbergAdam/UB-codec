@@ -10,34 +10,7 @@ public class VideoEncoderTest : IntegrationTest
     [Test]
     public async Task Test()
     {
-        var config = CodecConfig.DefaultConfig();
-
-        config.InterQuality = 2;
-        config.IntraQuality = 4;
-        config.IntraRefreshColumns = 2;
-        
-        // - Avg BPP: 0,511
-        config.Coder = new GolombRiceCoder()
-        {
-            GolombCoefCount = 4,
-            GolombCoef = 4,
-            GolombZeroRun = 2,
-        };
-        
-        // - Avg BPP: 0,692
-        
-        /*config.Coder = new GolombRiceCoder2()
-        {
-            GolombM = 8,
-            GolombZM = 2
-        };*/
-        
-        // - Avg BPP: 0,538
-        /*config.Coder = new GeminiRiceCoder()
-        {
-            GolombM = 8,
-            GolombZM = 2
-        };*/
+        var config = CodecPreset.LowQuality.Apply(CodecConfig.DefaultConfig());
         
         config.LogLevel = LogLevel.Off;
         
@@ -46,12 +19,12 @@ public class VideoEncoderTest : IntegrationTest
         var files = await Ffmpeg.SplitVideo(filters => filters
             .WithInput(Path.Join(_root, "resources", "drone.mp4"))
             .WithOutput(_artifacts)
-            .MaxFrames(20)
+            .MaxFrames(30)
             .SkipFrames(200)
             .Crop(new Rectangle()
             {
-                X = 900,
-                Y = 450,
+                X = 300,
+                Y = 500,
                 Width = config.BlockSize * 25,
                 Height = config.BlockSize * 15
             }));
@@ -74,7 +47,7 @@ public class VideoEncoderTest : IntegrationTest
             frameWriter.Enqueue(reconstructed.ToBitmap());
             
             if (i >= 3) {
-                config.LogLevel = LogLevel.Trace;
+                // config.LogLevel = LogLevel.Trace;
                 var fm = Distortion.CollectMetrics(frame, reconstructed, packet.Length);
                 histBpp.Add(fm.Bpp);
                 histPsnr.Add(fm.WeightedPsnr);

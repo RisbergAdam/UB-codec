@@ -43,11 +43,11 @@ public class CodecConfig
     {
         UVDownsample = 2,
         BlockSize = 16,
-        ReferenceBlockPadding = 8,
+        ReferenceBlockPadding = 32,
         EstimateMotion = true,
-        MotionEstimator = new SubPixelMotionRef
+        MotionEstimator = new SubPixelMotionLK
         {
-            Estimator = new DiamondMotionVec2()
+            IntegerEstimator = new DiamondMotionVec2()
         },
         DCT = new ButterflyTransform(),
         Sampler = new SubpixelSampler(),

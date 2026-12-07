@@ -1,54 +1,55 @@
+using CommunityToolkit.HighPerformance;
 using UBCodec.Core.Utils;
 
 namespace UBCodec.Core.Encoder.Sampling;
 
 public class SubpixelSampler : ISampler
 {
+    private readonly IntegerSampler _integerSampler = new IntegerSampler();
 
-    private IntegerSampler _integerSampler = new IntegerSampler();
+    private static readonly int[][] Filter8Tap =
+    [
+        [ 0,  0,   0, 64,  0,  0,  0,  0], // Phase 0 (Integer)
+        [-1,  4, -10, 58, 17, -5,  1,  0], // Phase 1 (1/4-pel)
+        [-1,  4, -11, 40, 40,-11,  4, -1], // Phase 2 (1/2-pel)
+        [ 0,  1,  -5, 17, 58,-10,  4, -1]  // Phase 3 (3/4-pel)
+    ];
     
-    public byte[,] Crop(byte[,] input, float x, float y, int size)
+    public byte[,] Crop(Span2D<byte> input, float x, float y, int size)
     {
-        var width = input.GetLength(0);
-        var height = input.GetLength(1);
-        
+        var width = input.Height;
+        var height = input.Width;
+
         int intX = (int)MathF.Floor(x);
         int intY = (int)MathF.Floor(y);
 
         float fracX = x - intX;
         float fracY = y - intY;
-        
+
         int phaseX = (int)MathF.Round(fracX * 4.0f) & 3;
         int phaseY = (int)MathF.Round(fracY * 4.0f) & 3;
-        
+
         if (phaseX == 0 && phaseY == 0)
         {
             return _integerSampler.Crop(input, x, y, size);
         }
-        
-        using var _ = FlameRecorder.Scope("subpixel_crop");
-        
-        // Helper lambda for frame edge-clamping (sample extension)
-        int Clamp(int v, int max) => Math.Clamp(v, 0, max - 1);
 
-        // Adjust integer base if rounding wrapped around (i.e. frac rounded to 1.0)
+        using var _ = FlameRecorder.Scope("subpixel_crop");
+
+        static int Clamp(int v, int max) => Math.Clamp(v, 0, max - 1);
+
         intX += (int)MathF.Round(fracX * 4.0f) >> 2;
         intY += (int)MathF.Round(fracY * 4.0f) >> 2;
 
-        // 8-tap DCT-IF filter coefficients for 1/4-pel phases (normalized to sum to 64)
-        var filter8Tap = new int[][]
-        {
-            [0,  0,   0, 64,  0,  0,  0,  0], // Phase 0 (Integer)
-            [-1,  4, -10, 58, 17, -5,  1,  0], // Phase 1 (1/4-pel)
-            [-1,  4, -11, 40, 40,-11,  4, -1], // Phase 2 (1/2-pel)
-            [0,  1,  -5, 17, 58,-10,  4, -1] // Phase 3 (3/4-pel)
-        };
+        ReadOnlySpan<int> coeffX = Filter8Tap[phaseX];
+        ReadOnlySpan<int> coeffY = Filter8Tap[phaseY];
 
-        var coeffX = filter8Tap[phaseX];
-        var coeffY = filter8Tap[phaseY];
-        
-        // Intermediate buffer for 1D horizontal pass: needs 7 extra rows for vertical 8-tap span
-        var intermediate = new int[size + 7, size];
+        int interRows = size + 7;
+        int interLength = interRows * size;
+        Span<int> interFlat = interLength <= 4608 // (64 + 7) * 64
+            ? stackalloc int[interLength]
+            : new int[interLength];
+        var intermediate = interFlat.AsSpan2D(interRows, size);
 
         // 2. Horizontal Pass (Filter across rows)
         for (int r = -3; r < size + 4; r++)
@@ -65,7 +66,7 @@ public class SubpixelSampler : ISampler
                     sum += coeffX[k] * input[sampleX, clampedY];
                 }
                 // Keep internal precision (shift by 2, leaving factor of 16 for vertical pass)
-                intermediate[interRowIdx, c] = sum >> 2; 
+                intermediate[interRowIdx, c] = sum >> 2;
             }
         }
 
@@ -94,7 +95,7 @@ public class SubpixelSampler : ISampler
         var xd = x / input.ChromaDownsample;
         var yd = y / input.ChromaDownsample;
         var sd = size / input.ChromaDownsample;
-        
+
         var image = PlanarImage.FromSize(size, size, input.ChromaDownsample);
         image.LBuffer = Crop(input.LBuffer, x, y, size);
         image.C1Buffer = _integerSampler.Crop(input.C1Buffer, xd, yd, sd);

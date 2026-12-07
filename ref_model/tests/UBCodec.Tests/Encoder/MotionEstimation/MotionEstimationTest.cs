@@ -7,7 +7,7 @@ using UBCodec.Tests.Util;
 
 namespace UBCodec.Tests.Encoder.MotionEstimation;
 
-public class MotionEstimationTest
+public class MotionEstimationTest : IntegrationTest
 {
     private static string _root = Path.GetFullPath("../../../../..");
     
@@ -21,11 +21,96 @@ public class MotionEstimationTest
         var smallRegion = sampler.Crop(bigRegion, 14.5f, 17f, 32);
         
         var estimator1 = new IntegerMotionRef();
-        var estimator2 = new SubPixelMotionRef { Estimator = new DiamondMotionVec2() };
+        var estimator2 = new SubPixelMotionLK { IntegerEstimator = new DiamondMotionVec2() };
         
         Console.WriteLine(estimator1.Estimate(bigRegion.LBuffer, smallRegion.LBuffer));
         Console.WriteLine(estimator2.Estimate(bigRegion.LBuffer, smallRegion.LBuffer));
     }
+    
+    [Test]
+    public async Task SubPixelMotionTwoFramesGroundTruthTest()
+    {
+        int blockSize = 32;
+        
+        var files = await Ffmpeg.SplitVideo(filter => filter
+            .WithInput(Path.Join(_root, "resources", "drone.mp4"))
+            .WithOutput(_artifacts)
+            .MaxFrames(2)
+            .SkipFrames(200)
+            .BlockAlign(blockSize));
+
+        var prevFrame = PlanarImage.FromBitmap(ImageUtils.ReadPng(files[0]));
+        var currFrame = PlanarImage.FromBitmap(ImageUtils.ReadPng(files[1]));
+
+        /*var motionRef = new SubPixelMotionRef()
+        {
+            IntegerEstimator = new IntegerMotionRef(),
+        };*/
+        // var motionRef = new DiamondMotionVec2();
+        var motionRef = new IntegerMotionVec();
+
+        var motionTest = new SubPixelMotionLK()
+        {
+            IntegerEstimator = new DiamondMotionVec2(),
+        };
+
+        var sampler = new SubpixelSampler();
+        
+        var MC = new MotionCompensation();
+
+        var tmp = new byte[blockSize, blockSize];
+
+        int searchPadding = 32;
+        int searchSize = blockSize + searchPadding*2;
+        
+        var xBlocks = (prevFrame.Width - searchPadding) / blockSize;
+        var yBlocks = (prevFrame.Height - searchPadding) / blockSize;
+
+        var correctBlocks = 0;
+        
+        var refSADs = new List<float>();
+        
+        var testSADs = new List<float>();
+        
+        for (int yb = 0; yb < yBlocks; yb++)
+        for (int xb = 0; xb < xBlocks; xb++)
+        {
+            int searchX = xb * blockSize;
+            int searchY = yb * blockSize;
+            
+            // if (searchX != 768 || searchY != 960) continue;
+
+            var referenceRegion = sampler.Crop(prevFrame, searchX, searchY, searchSize);
+            
+            var targetBlock = sampler.Crop(currFrame, searchX + searchPadding, searchY + searchPadding, blockSize);
+            
+            var mRef = motionRef.Estimate(referenceRegion.LBuffer, targetBlock.LBuffer);
+            var mRefSAD = MC.ComputeResidual(referenceRegion.LBuffer, targetBlock.LBuffer, mRef, tmp);
+            
+            var mTest = motionTest.Estimate(referenceRegion.LBuffer, targetBlock.LBuffer);
+            var mTestSAD = MC.ComputeResidual(referenceRegion.LBuffer, targetBlock.LBuffer, mTest, tmp);
+            
+            refSADs.Add(mRefSAD);
+            testSADs.Add(mTestSAD);
+            
+            TestContext.Progress.WriteLine($"--- Search region {searchX}, {searchY} ({yb*xBlocks+xb}/{xBlocks*yBlocks}) ---");
+            TestContext.Progress.WriteLine($"Reference position: {mRef.X - searchPadding}, {mRef.Y - searchPadding}, error: {mRefSAD}");
+            TestContext.Progress.WriteLine($"Test position: {mTest.X - searchPadding}, {mTest.Y - searchPadding}, error: {mTestSAD}");
+
+            if (FloatEqual(mRef.X, mTest.X) && FloatEqual(mRef.Y, mTest.Y))
+            {
+                correctBlocks++;
+            }
+            else
+            {
+                TestContext.Progress.WriteLine("Position diff");
+            }
+        }
+        
+        Console.WriteLine($"Correct blocks: {correctBlocks}/{xBlocks*yBlocks}, avg ref SAD: {refSADs.Average()}, avg test SAD: {testSADs.Average()}");
+    }
+    
+    private bool FloatEqual(float a, float b) => Math.Abs(a - b) < 0.001;
     
     [Test]
     public void DiamondSearchFindsKnownOffset()
@@ -107,14 +192,7 @@ public class MotionEstimationTest
         {
             EvaluateBlock(xb, yb);
         }
-
-        // IntegerMotionVec uses a hierarchical (coarse-to-fine) diamond search, a
-        // heuristic that trades optimality for speed: block-matching SAD surfaces
-        // are multi-modal, so per-block it can land in a different (slightly worse)
-        // local minimum than the exhaustive IntegerMotionRef. On the drone test set
-        // the aggregate mean-SAD is ~1.19x that of the reference. Bound the aggregate
-        // so regressions that materially degrade overall quality are caught, while
-        // allowing the expected heuristic overhead.
+        
         Assert.That(sumE2 / sumE1, Is.LessThanOrEqualTo(1.35));
     }
 }

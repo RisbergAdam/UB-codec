@@ -1,3 +1,4 @@
+using CommunityToolkit.HighPerformance;
 using UBCodec.Core.Utils;
 
 namespace UBCodec.Core.Encoder.Sampling;
@@ -5,15 +6,15 @@ namespace UBCodec.Core.Encoder.Sampling;
 public class IntegerSampler : ISampler
 {
     
-    public byte[,] Crop(byte[,] input, float x, float y, int size)
+    public byte[,] Crop(Span2D<byte> input, float x, float y, int size)
     {
         var ix = (int)x;
         var iy = (int)y;
         
         using var _ = FlameRecorder.Scope("int_crop");
-        
-        var width = input.GetLength(0);
-        var height = input.GetLength(1);
+
+        var width = input.Height;
+        var height = input.Width;
         
         var result = new byte[size, size];
         for (int r = 0; r < size; r++)

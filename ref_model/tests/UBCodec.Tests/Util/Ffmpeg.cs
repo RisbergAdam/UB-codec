@@ -3,6 +3,7 @@ using CliWrap;
 using System.Runtime.InteropServices;
 using System.Text;
 using CliWrap.Exceptions;
+using SkiaSharp;
 
 namespace UBCodec.Tests.Util;
 
@@ -16,13 +17,9 @@ public class FfmpegFilter
     
     public string OutputFolder = "";
     
-    public FfmpegFilter Scale(double scale)
-    {
-        _vf.Add($"scale=iw*{scale:F3}:ih*{scale:F3},");
-        return this;
-    }
+    public string OutputPattern = "";
 
-    public void CreateArguments(List<string> arguments)
+    public List<string> CreateArguments(List<string> arguments)
     {
         if (_input != "")
         {
@@ -41,13 +38,21 @@ public class FfmpegFilter
 
         if (OutputFolder != "")
         {
-            arguments.Add(Path.Join(OutputFolder, "frame_%04d.png"));
+            arguments.Add(Path.Join(OutputFolder, string.Format(OutputPattern, "%04d")));
         }
+
+        return arguments;
+    }
+    
+    public FfmpegFilter Scale(string scale)
+    {
+        _vf.Add($"scale=iw*{scale}:ih*{scale}");
+        return this;
     }
 
     public FfmpegFilter SelectFrame(int index)
     {
-        _vf.Add($"select=eq(n\\,{index}),");
+        _vf.Add($"select=eq(n\\,{index})");
         _count = index;
         return this;
     }
@@ -66,7 +71,7 @@ public class FfmpegFilter
 
     public FfmpegFilter Crop(Rectangle rect)
     {
-        _vf.Add($"crop={rect.Width}:{rect.Height}:{rect.X}:{rect.Y},");
+        _vf.Add($"crop={rect.Width}:{rect.Height}:{rect.X}:{rect.Y}");
         return this;
     }
 
@@ -82,12 +87,12 @@ public class FfmpegFilter
         return this;
     }
 
-    public FfmpegFilter WithOutput(string folder)
+    public FfmpegFilter WithOutput(string folder, string pattern = "frame_{0}.png")
     {
         OutputFolder = folder;
+        OutputPattern = pattern;
         return this;
     }
-    
 }
 
 public static class Ffmpeg
@@ -99,14 +104,14 @@ public static class Ffmpeg
             ? Path.Join(_root, "ffmpeg.exe")
             : "ffmpeg");
 
-    public static Task RunLogAsync(this Command command)
+    public async static Task RunLogAsync(this Command command)
     {
         var stdErr = new StringBuilder();
 
         try
         {
             Console.WriteLine($"running: ffmpeg {command.Arguments}");
-            return command
+            await command
                 .WithStandardErrorPipe(PipeTarget.ToStringBuilder(stdErr))
                 .ExecuteAsync();
         }
@@ -137,16 +142,14 @@ public static class Ffmpeg
     {
         var filter = new FfmpegFilter();
         builder(filter);
-        var arguments = new List<string>(["-y"]);
-        filter.CreateArguments(arguments);
         
         await Run
-            .WithArguments(arguments)
+            .WithArguments(filter.CreateArguments(["-y"]))
             .WithValidation(CommandResultValidation.ZeroExitCode)
             .RunLogAsync();
         
         return Directory
-            .GetFiles(filter.OutputFolder, "frame_*.png")
+            .GetFiles(filter.OutputFolder, string.Format(filter.OutputPattern, "*"))
             .OrderBy(f => f)
             .ToArray();
     }

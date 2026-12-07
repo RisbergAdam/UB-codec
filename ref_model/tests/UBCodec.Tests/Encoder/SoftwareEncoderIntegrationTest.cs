@@ -39,7 +39,6 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
     [Test]
     public async Task VideoTest()
     {
-        
         TestContext.Progress.WriteLine($"===== TEST =====");
 
         var config = CodecPreset.LowQuality.Apply(CodecConfig.DefaultConfig());
@@ -47,16 +46,15 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
         // var grc = (GolombRiceCoder)config.Coder;
         // TestContext.Progress.WriteLine($"- Codec: UVDownsample={config.UVDownsample} InterQuality={config.InterQuality} IntraQuality={config.IntraQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM} IntraRefreshColumns={config.IntraRefreshColumns} QDropOff={config.QuantDropoff}");
 
-        var frameFiles = await Ffmpeg.SplitVideo(
-            Path.Join(_root, "resources", "drone.mp4"),
-            _artifacts,
-            maxFrames:60*4,
-            scaleDiv:2,
-            blockSize:config.BlockSize);
+        var frameFiles = await Ffmpeg.SplitVideo(filters => filters
+            .WithInput(Path.Join(_root, "resources", "drone.mp4"))
+            .WithOutput(_artifacts)
+            .MaxFrames(30)
+            .SkipFrames(200)
+            .BlockAlign(config.BlockSize));
         
         var encoder = new VideoEncoder(config);
         var decoder = new VideoEncoder(config);
-        
 
         var frameWriter = new AsyncFrameWriter(_artifacts);
 
@@ -104,7 +102,7 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
         await Ffmpeg.StitchVideo(Path.Join(_artifacts, "rec_%04d.png"), Path.Join(_root, "encoded.mp4"));
         
         frameWriter.Sync();
-        if (frameFiles.Length < 100) {
+        if (frameFiles.Length < 50) {
             FlameRecorder.Current?.Save(Path.Join(_root, "frame.json"));
         }
         /*await StitchVideo("rec_%04d.png", Path.Join(_artifacts, "encoded_lossless.mp4"), lossless: true);
