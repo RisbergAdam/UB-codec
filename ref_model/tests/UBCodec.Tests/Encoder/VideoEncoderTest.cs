@@ -17,17 +17,16 @@ public class VideoEncoderTest : IntegrationTest
         var encoder = new VideoEncoder(config);
         
         var files = await Ffmpeg.SplitVideo(filters => filters
-            .WithInput(Path.Join(_root, "resources", "drone.mp4"))
-            .WithOutput(_artifacts)
-            .MaxFrames(30)
-            .SkipFrames(200)
+            .WithInput(Path.Join(_root, "resources", "drone10_720p_60.mp4"))
+            .WithOutputFolder(_artifacts)
+            .MaxFrames(10)
+            .Scale("0.5")
             .Crop(new Rectangle()
             {
-                X = 300,
-                Y = 500,
-                Width = config.BlockSize * 25,
-                Height = config.BlockSize * 15
-            }));
+                Width = 10 * config.BlockSize,
+                Height = 5 * config.BlockSize,
+            })
+            .BlockAlign(config.BlockSize));
 
         var frameReader = new AsyncFrameReader(config.UVDownsample, prefetchCount: 30);
         
@@ -46,18 +45,37 @@ public class VideoEncoderTest : IntegrationTest
             var reconstructed = encoder.Reference!;
             frameWriter.Enqueue(reconstructed.ToBitmap());
             
-            if (i >= 3) {
+            var frameBits = config.BitsCounter.Counter.Where(kv => kv.Key.FrameIndex == i).Sum(kv => kv.Value);
+
+            var bitsBreakdown = config.BitsCounter.Counter
+                .Where(kv => kv.Key.FrameIndex == i)
+                .GroupBy(kv => kv.Key.Category)
+                .Select(group => new
+                {
+                    Category = group.Key,
+                    Bits = group.Sum(kv => kv.Value),
+                })
+                .OrderByDescending(x => x.Bits) // Sort biggest spenders first!
+                .ToList();
+
+            var breakdownStr = string.Join(", ", bitsBreakdown.Select(x => 
+                $"{x.Category}: {x.Bits} ({100.0 * x.Bits / Math.Max(1, frameBits):F1}%)"));
+
+            Console.WriteLine($"Frame {i,3}: {frameBits,7} bits | {breakdownStr}");
+
+            /*if (i >= 3) {
                 // config.LogLevel = LogLevel.Trace;
                 var fm = Distortion.CollectMetrics(frame, reconstructed, packet.Length);
                 histBpp.Add(fm.Bpp);
                 histPsnr.Add(fm.WeightedPsnr);
-            }
-            
+            }*/
         }
+
         
-        TestContext.Progress.WriteLine("Average frame metrics:");
-        TestContext.Progress.WriteLine($"- Avg BPP: {histBpp.Average():F3}");
-        TestContext.Progress.WriteLine($"- Avg Weighted PSNR: {histPsnr.Average():F2} dB");
+        
+        // TestContext.Progress.WriteLine("Average frame metrics:");
+        // TestContext.Progress.WriteLine($"- Avg BPP: {histBpp.Average():F3}");
+        // TestContext.Progress.WriteLine($"- Avg Weighted PSNR: {histPsnr.Average():F2} dB");
         
         FlameRecorder.Current?.Save(Path.Join(_root, "flame_recording.json"));
 

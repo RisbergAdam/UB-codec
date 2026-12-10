@@ -12,6 +12,8 @@ public class VideoEncoder(CodecConfig config)
 
     private int _frameSeq;
     
+    public CodecConfig Config => config;
+    
     public void Initialize(PlanarImage frame)
     {
         Reference = frame;

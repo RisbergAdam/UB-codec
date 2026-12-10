@@ -34,7 +34,7 @@ public class MotionEstimationTest : IntegrationTest
         
         var files = await Ffmpeg.SplitVideo(filter => filter
             .WithInput(Path.Join(_root, "resources", "drone.mp4"))
-            .WithOutput(_artifacts)
+            .WithOutputFolder(_artifacts)
             .MaxFrames(2)
             .SkipFrames(200)
             .BlockAlign(blockSize));

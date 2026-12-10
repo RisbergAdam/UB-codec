@@ -10,6 +10,8 @@ public class BitList
 
     private int _bitsRead = 0;
 
+    private int _bitsSegment = 0;
+
     public static BitList FromArray(BitArray array)
     {
         var result = new BitList();
@@ -26,6 +28,13 @@ public class BitList
     }
     
     public int Count => _bitsUsed;
+
+    public int GetSegmentBits()
+    {
+        var count = _bitsUsed - _bitsSegment;
+        _bitsSegment = _bitsUsed;
+        return count;
+    }
     
     // write api
 

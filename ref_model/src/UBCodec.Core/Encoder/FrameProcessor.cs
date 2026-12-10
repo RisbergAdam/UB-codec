@@ -11,10 +11,14 @@ public class FrameProcessor(CodecConfig config)
     {
         EncoderLog.Level = config.LogLevel;
         var byteStream = new ByteStreamWriter();
-        byteStream.SetRegion("HEADER");
         byteStream.WriteUInt16((ushort) frameSeq);
         byteStream.WriteUInt16((ushort) curr.Width);
         byteStream.WriteUInt16((ushort) curr.Height);
+        config.BitsCounter.Increment(byteStream.Count*8, new ()
+        {
+            FrameIndex = frameSeq,
+            Category = BitsCategory.FrameHeader,
+        });
         
         var xBlocks = curr.Width / config.BlockSize;
         var yBlocks = curr.Height / config.BlockSize;
@@ -27,12 +31,8 @@ public class FrameProcessor(CodecConfig config)
                 config.BlockSize,
                 config.BlockSize);
             _core.LoadBlock(prev, curr, region);
-            byteStream.SetRegion($"BLOCK\t{xBlock}\t{yBlock}");
             _core.Encode(byteStream, frameSeq);
         }
-        
-        // byteStream.PrintStatistics();
-        byteStream.ResetStatistics();
         
         var bytes = byteStream.GetArray();
         

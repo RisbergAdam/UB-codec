@@ -1,121 +1,261 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using CliWrap;
+using CliWrap.Buffered;
 using UBCodec.Core.Encoder;
 using UBCodec.Core.Utils;
 using UBCodec.Tests.Util;
-using static UBCodec.Core.Utils.ImageUtils;
 
 namespace UBCodec.Tests.Encoder;
+
+class EncodeResult
+{
+    public string VideoPath { get; set; }
+    
+    public decimal BPP { get; set; }
+}
+
+interface IBenchmarkEncoder
+{
+    public string Name { get; }
+    
+    public Task<EncodeResult> Encode(string[] inputFiles);
+}
+
+class UBBenchmark(VideoEncoder encoder) : IBenchmarkEncoder
+{
+    public string Name => "UBCodec";
+
+    public async Task<EncodeResult> Encode(string[] inputFiles)
+    {
+        var workdir = Path.Join(Path.GetTempPath(), $"ub_{Guid.NewGuid()}");
+
+        TestContext.Progress.WriteLine($"UBBenchmark: working in {workdir}");
+     
+        var frameReader = new AsyncFrameReader(encoder.Config.UVDownsample, 30);
+        
+        var frameWriter = new AsyncFrameWriter(workdir);
+
+        var totalBytes = 0;
+
+        await foreach (var (i, frame) in frameReader.ReadAllAsync(inputFiles))
+        {
+            TestContext.Progress.WriteLine($"frame {i}/{inputFiles.Length}");
+            var bytes = encoder.Encode(frame);
+            totalBytes += bytes.Length;
+            frameWriter.Enqueue(encoder.Reference!.ToBitmap());
+        }
+        
+        frameWriter.Sync();
+        
+        var outputFile = Path.Join(Path.GetTempPath(), $"ub_encoded_{Guid.NewGuid()}.mp4");
+
+        TestContext.Progress.WriteLine("Encoding lossless video...");
+        
+        await Ffmpeg.StitchVideo(filter => filter
+            .WithInputArgs("-framerate", "60")
+            .WithInput(Path.Join(workdir, "rec_%04d.png"))
+            .WithOutputArgs("-c:v", "libx264", "-preset", "veryslow", "-crf", "0", "-pix_fmt", "yuv444p")
+            .WithOutput(outputFile));
+        
+        TestContext.Progress.WriteLine($"Encoded: {outputFile}");
+        
+        new DirectoryInfo(workdir).Delete(true);
+
+        var frameSize = encoder.Reference!.Width * encoder.Reference!.Height;
+
+        return new EncodeResult
+        {
+            VideoPath = outputFile,
+            BPP = (decimal)(totalBytes * 8.0 / inputFiles.Length / frameSize)
+        };
+    }
+}
+
+class FfmpegBenchmark(string name, string codecArgs) : IBenchmarkEncoder
+{
+    public string Name => name;
+    
+    public async Task<EncodeResult> Encode(string[] inputFiles)
+    {
+        // Create ffmpeg manifest
+        var manifest = Path.Join(Path.GetTempPath(), $"ub_ffmpeg_manifest_{Guid.NewGuid()}.txt");
+        var frameDuration = (1.0 / 60.0).ToString("0.######", CultureInfo.InvariantCulture);
+
+        var sb = new StringBuilder();
+
+        foreach (var file in inputFiles.SkipLast(1))
+        {
+            sb.Append("file '").Append(file).AppendLine("'");
+        }
+
+        sb.Append("file '").Append(inputFiles.Last()).AppendLine("'");
+        
+        await File.WriteAllTextAsync(manifest, sb.ToString());
+        
+        // encode files to video
+        var outputFile = Path.Join(Path.GetTempPath(), $"ub_ffmpeg_{Guid.NewGuid()}.mp4");
+        try
+        {
+            await Ffmpeg.StitchVideo(filter => filter
+                .WithInputArgs("-f", "concat", "-safe", "0", "-r", "60")
+                .WithInput(manifest)
+                .WithOutputArgs(codecArgs.Split(" "))
+                .WithOutput(outputFile));
+        }
+        finally
+        {
+            File.Delete(manifest);
+        }
+
+        var probe = await Ffmpeg.Probe
+            .WithArguments([
+                "-v", "error", "-select_streams", "v:0",
+                "-show_packets", "-count_frames",
+                "-show_entries", "packet=size:stream=width,height,nb_read_frames",
+                "-of", "json", outputFile
+            ])
+            .WithValidation(CommandResultValidation.ZeroExitCode)
+            .ExecuteBufferedAsync();
+
+        using var document = JsonDocument.Parse(probe.StandardOutput);
+        var stream = document.RootElement.GetProperty("streams")[0];
+        var width = stream.GetProperty("width").GetInt32();
+        var height = stream.GetProperty("height").GetInt32();
+        var frameCount = long.Parse(
+            stream.GetProperty("nb_read_frames").GetString()!, CultureInfo.InvariantCulture);
+
+        if (width <= 0 || height <= 0 || frameCount <= 0)
+        {
+            throw new InvalidDataException("Encoded video must contain frames with positive dimensions.");
+        }
+
+        var totalBytes = document.RootElement.GetProperty("packets")
+            .EnumerateArray()
+            .Sum(packet => long.Parse(packet.GetProperty("size").GetString()!, CultureInfo.InvariantCulture));
+
+        return new EncodeResult
+        {
+            VideoPath = outputFile,
+            BPP = totalBytes * 8m / ((decimal)width * height * frameCount)
+        };
+    }
+}
 
 [Category("Integration")]
 [Explicit]
 public class SoftwareEncoderIntegrationTest : IntegrationTest
 {
     [Test]
-    public async Task SingleFrameTest()
-    {        
-        var config = CodecPreset.HighQuality.Apply(CodecConfig.DefaultConfig());
-
-        var frame1 = PlanarImage.FromBitmap(ImageUtils.BlockResize(ImageUtils.ReadPng(await Ffmpeg.ExtractFrameAsync(
-            Path.Join(_root, "resources", "drone.mp4"), 0, 
-            Path.Join(_root, "artifacts", "frame1.png"))), 32), config.UVDownsample);
-
-        var frame2 = PlanarImage.FromBitmap(ImageUtils.BlockResize(ImageUtils.ReadPng(await Ffmpeg.ExtractFrameAsync(
-            Path.Join(_root, "resources", "drone.mp4"), 1,
-            Path.Join(_root, "artifacts", "frame2.png"))), 32), config.UVDownsample);
-
-        var encoder = new VideoEncoder(config);
-        encoder.Initialize(frame1);
-        
-        var bytes = encoder.Encode(frame2);
-        var decoded = encoder.Decode(bytes);
-
-        var fm = Distortion.CollectMetrics(frame2, decoded, bytes.Length);
-        fm.PrintSummary();
-
-        WritePng(frame2.ToBitmap(), Path.Join(_root, $"output_expect.png"));
-        WritePng(decoded.ToBitmap(), Path.Join(_root, $"output_actual.png"));
-    }
-    
-    [Test]
     public async Task VideoTest()
     {
         TestContext.Progress.WriteLine($"===== TEST =====");
+        
+        // arrange
 
         var config = CodecPreset.LowQuality.Apply(CodecConfig.DefaultConfig());
         
-        // var grc = (GolombRiceCoder)config.Coder;
-        // TestContext.Progress.WriteLine($"- Codec: UVDownsample={config.UVDownsample} InterQuality={config.InterQuality} IntraQuality={config.IntraQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM} IntraRefreshColumns={config.IntraRefreshColumns} QDropOff={config.QuantDropoff}");
+        var outputFolder = Path.Join(_artifacts, "input");
 
         var frameFiles = await Ffmpeg.SplitVideo(filters => filters
-            .WithInput(Path.Join(_root, "resources", "drone.mp4"))
-            .WithOutput(_artifacts)
-            .MaxFrames(30)
-            .SkipFrames(200)
+            .WithInput(Path.Join(_root, "resources", "drone10_720p_60.mp4"))
+            .WithOutputFolder(outputFolder)
+            // .Scale("0.5")
+            .MaxFrames(60*4)
+            // .SkipFrames(600)
             .BlockAlign(config.BlockSize));
         
-        var encoder = new VideoEncoder(config);
-        var decoder = new VideoEncoder(config);
+        var referenceVideo = Path.Join(outputFolder, "reference.mp4");
+        
+        await Ffmpeg.StitchVideo(Path.Join(outputFolder, "frame_%04d.png"), referenceVideo);
+        
+        // act
 
-        var frameWriter = new AsyncFrameWriter(_artifacts);
+        var benchmarkUB = new UBBenchmark(new VideoEncoder(config));
 
-        var histBpp = new List<double>();
-        var histPsnr = new List<double>();
+        IBenchmarkEncoder[] SUT = [
+            benchmarkUB,
 
-        using var _ = FlameRecorder.Record();
+            // --- 1. Intra-Only Baselines (Fixed VLC / Huffman) ---
+            new FfmpegBenchmark("mjpeg_q16", 
+                "-c:v mjpeg -pix_fmt yuvj420p -strict -2 -q:v 16"),
 
-        for (var i = 0; i < frameFiles.Length; i++)
+            // --- 2. Old / Legacy Codecs (Fixed VLC tables, I + P frames only) ---
+            // MPEG-1 (1993)
+            new FfmpegBenchmark("mpeg1_ip_q20", 
+                "-c:v mpeg1video -pix_fmt yuv420p -bf 0 -strict -2 -q:v 20"),
+
+            // MPEG-2 (1995)
+            new FfmpegBenchmark("mpeg2_ip_q20", 
+                "-c:v mpeg2video -pix_fmt yuv420p -bf 0 -strict -2 -q:v 20"),
+
+            // H.263+ (1998)
+            new FfmpegBenchmark("h263p_ip_q14", 
+                "-c:v h263p -pix_fmt yuv420p -q:v 14 -f avi"),
+
+            // MPEG-4 Part 2 / Xvid-style (1999)
+            new FfmpegBenchmark("mpeg4_ip_q16", 
+                "-c:v mpeg4 -pix_fmt yuv420p -bf 0 -q:v 16"),
+
+            // Sorenson Spark / Flash (2002)
+            new FfmpegBenchmark("flv_sorenson_ip_q16", 
+                "-c:v flv -pix_fmt yuv420p -q:v 16 -f avi"),
+
+            // --- 3. H.264 CAVLC vs CABAC (2003, I + P frames only) ---
+            // H.264 Baseline: CAVLC entropy coding + 4x4 DCT only
+            new FfmpegBenchmark("h264_baseline_cavlc_ip_crf28", 
+                "-c:v libx264 -pix_fmt yuv420p -profile:v baseline -bf 0 -crf 28 -preset medium"),
+
+            // H.264 High Profile + CAVLC (-coder 0): CAVLC entropy coding + 8x8 DCT allowed
+            new FfmpegBenchmark("h264_high_cavlc_ip_crf28", 
+                "-c:v libx264 -pix_fmt yuv420p -profile:v high -coder 0 -bf 0 -crf 28 -preset medium"),
+
+            // H.264 High Profile + CABAC (-coder 1): Arithmetic entropy coding + 8x8 DCT
+            new FfmpegBenchmark("h264_high_cabac_ip_crf28", 
+                "-c:v libx264 -pix_fmt yuv420p -profile:v high -coder 1 -bf 0 -crf 28 -preset medium"),
+
+            // --- 4. Modern Codecs (Arithmetic coding, I + P frames only) ---
+            // VP8 (2008)
+            new FfmpegBenchmark("vp8_ip_crf30", 
+                "-c:v libvpx -pix_fmt yuv420p -crf 30 -b:v 100M -auto-alt-ref 0 -f avi"),
+
+            // H.265 / HEVC (2013)
+            new FfmpegBenchmark("hevc_ip_crf32", 
+                "-c:v libx265 -pix_fmt yuv420p -bf 0 -crf 32 -preset medium"),
+
+            // VP9 (2013 - natively supported in MP4!)
+            new FfmpegBenchmark("vp9_ip_crf32", 
+                "-c:v libvpx-vp9 -pix_fmt yuv420p -crf 32 -b:v 0 -auto-alt-ref 0 -lag-in-frames 0 -row-mt 1"),
+
+            // AV1 SVT (2018 - natively supported in MP4!)
+            new FfmpegBenchmark("av1_svt_ip_crf50", 
+                "-c:v libsvtav1 -pix_fmt yuv420p -crf 50 -preset 6 -svtav1-params pred-struct=1:lookahead=0")
+        ];
+
+        var comparator = new VideoComparator(referenceVideo);
+        var sb = new StringBuilder();
+        sb.AppendLine("name,bpp,psnr,ssim");
+        
+        var format = (decimal d) => d.ToString("0.######", CultureInfo.InvariantCulture);
+        
+        foreach (var encoder in SUT)
         {
-            // fr.Enabled = i > 3;
-            using(FlameRecorder.Scope("frame")) {
-                TestContext.Progress.WriteLine($"frame {i}/{frameFiles.Length}");
-                var frame = FlameRecorder.Scope("readFrame",() => PlanarImage.FromBitmap(ReadPng(frameFiles[i]), config.UVDownsample));
-                var bytes = FlameRecorder.Scope( "encode", () => encoder.Encode(frame));
-                var frameOut = FlameRecorder.Scope("decode", () => decoder.Decode(bytes));
-
-                frameWriter.Enqueue(frameOut.ToBitmap());
-
-                if (i > 10)
-                {
-                    var fm = Distortion.CollectMetrics(frame, frameOut, bytes.Length);
-                    // fm.PrintSummary();
-                    TestContext.Progress.WriteLine("Frame metrics:");
-                    TestContext.Progress.WriteLine($"- BPP: {fm.Bpp:F3}");
-                    TestContext.Progress.WriteLine($"- Luma PSNR: {fm.LumaPsnr:F2} dB");
-                    TestContext.Progress.WriteLine($"- Weighted PSNR: {fm.WeightedPsnr:F2} dB");
-
-                    histBpp.Add(fm.Bpp);
-                    histPsnr.Add(fm.WeightedPsnr);
-
-                    var avgBpp = histBpp.Average();
-                    var avgPsnr = histPsnr.Average();
-
-                    if (i == frameFiles.Length - 1)
-                    {
-                        TestContext.Progress.WriteLine("Frame metrics:");
-                        TestContext.Progress.WriteLine($"- Avg BPP: {avgBpp:F3}");
-                        TestContext.Progress.WriteLine($"- Avg Weighted PSNR: {avgPsnr:F2} dB");
-                    }
-                }
+            TestContext.Progress.WriteLine($"Running encoder: {encoder.Name}");
+            try {
+                var encodeResult = await encoder.Encode(frameFiles);
+                var videoStats = await comparator.Analyze(encodeResult.VideoPath);
+                sb
+                    .Append(encoder.Name).Append(',')
+                    .Append(format(encodeResult.BPP)).Append(',')
+                    .Append(format(videoStats.PSNR)).Append(',')
+                    .Append(format(videoStats.SSIM)).AppendLine();
+                await File.WriteAllTextAsync(Path.Join(_root, "report.csv"), sb.ToString());
+            } catch (Exception ex) {
+                TestContext.Progress.WriteLine($"Failed encoder: {encoder.Name}");
             }
         }
-        
-        await Ffmpeg.StitchVideo(Path.Join(_artifacts, "rec_%04d.png"), Path.Join(_root, "encoded.mp4"));
-        
-        frameWriter.Sync();
-        if (frameFiles.Length < 50) {
-            FlameRecorder.Current?.Save(Path.Join(_root, "frame.json"));
-        }
-        /*await StitchVideo("rec_%04d.png", Path.Join(_artifacts, "encoded_lossless.mp4"), lossless: true);
-        await StitchVideo("frame_%04d.png", Path.Join(_artifacts, "reference_lossless.mp4"), lossless: true);
-
-        var vmafJson = await RunVmaf(
-            Path.Join(_artifacts, "reference_lossless.mp4"),
-            Path.Join(_artifacts, "encoded_lossless.mp4"));
-        PrintVmafSummary(vmafJson);*/
-        
-        // var grc = (GolombRiceCoder)config.Coder;
-        
-        // Console.WriteLine($"- Codec: UVDownsample={config.UVDownsample} Quality={config.InterQuality} BlockSize={config.BlockSize} GolombM={grc.GolombM} GolombZM={grc.GolombZM}");
     }
 
     async Task<string> RunVmaf(string refVideo, string encVideo)
@@ -128,7 +268,10 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
                 "-f", "null", "-"
             ])
             .WithValidation(CommandResultValidation.None)
-            .ExecuteAsync();
+            .RunLogAsync();
+        
+        
+        
         return jsonPath;
     }
 

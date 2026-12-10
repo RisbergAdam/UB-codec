@@ -1,65 +1,11 @@
 using System.Diagnostics;
 using System.Drawing;
 using CommunityToolkit.HighPerformance;
-using UBCodec.Core.Encoder.ImageTransform;
 using UBCodec.Core.Encoder.MotionEstimation;
-using UBCodec.Core.Encoder.Sampling;
 using UBCodec.Core.Utils;
 using static UBCodec.Core.Utils.EncoderLog;
 
 namespace UBCodec.Core.Encoder;
-
-public class CodecConfig
-{
-    public int InterQuality { get; set; } = 1;
-    
-    public int IntraQuality { get; set; } = 1;
-    
-    public int IntraRefreshColumns { get;  set; } = 1;
-    
-    public int UVDownsample { get; set; } = 2;
-
-    public int QuantDropoff { get; set; } = 0;
-    
-    public int BlockSize { get; set; }
-    
-    public int ReferenceBlockPadding { get; set; }
-
-    public IMotionEstimator MotionEstimator { get; set; }
-    
-    public ITransform8X8 DCT { get; set; }
-    
-    public ISampler Sampler { get; set; }
-    
-    public ICoder Coder { get; set; }
-    
-    public bool EstimateMotion { get;  set; } = true;
-
-    public int MotionVecK { get; set; } = 4;
-    
-    public LogLevel LogLevel { get; set; } = LogLevel.Info;
-    
-    public static CodecConfig DefaultConfig() => new()
-    {
-        UVDownsample = 2,
-        BlockSize = 16,
-        ReferenceBlockPadding = 32,
-        EstimateMotion = true,
-        MotionEstimator = new SubPixelMotionLK
-        {
-            IntegerEstimator = new DiamondMotionVec2()
-        },
-        DCT = new ButterflyTransform(),
-        Sampler = new SubpixelSampler(),
-        Coder = new GolombRiceCoder()
-        {
-            GolombCoefCount = 4,
-            GolombCoef = 4,
-            GolombZeroRun = 2,
-        },
-        LogLevel = LogLevel.Off,
-    };
-}
 
 public class EncoderCore(CodecConfig config)
 {
@@ -78,6 +24,8 @@ public class EncoderCore(CodecConfig config)
 
     private int _rows = 0;
     private int _cols = 0;
+    
+    private MotionCompensation _MC = new();
 
     int[,] QIntra =
     {
@@ -215,7 +163,7 @@ public class EncoderCore(CodecConfig config)
     {
         using var _ = FlameRecorder.Scope("encoder_encodeBlock");
         
-        Info($"==== Starting Encode {frameSeq} ({Region.X},{Region.Y}) ====");
+        Info($"==== Starting Encode {frameSeq} ({Region.X},{Region.Y}) isIntra: {IsIntraRefresh(frameSeq)} ====");
         var blockMotion = config.EstimateMotion
             ? config.MotionEstimator.Estimate(_YBufferPrev, _YBuffer)
             : new EstimatedMotion
@@ -227,38 +175,43 @@ public class EncoderCore(CodecConfig config)
         var intraRefresh = IsIntraRefresh(frameSeq);
         
         var bitlist = new BitList();
+        var counterLabel = new BitsLabels()
+        {
+            FrameIndex = frameSeq,
+            BlockX = Region.X,
+            BlockY = Region.Y,
+        };
         
         WriteBlockHeader(bitlist, blockMotion);
-        var l0 = bitlist.Count;
+        config.BitsCounter.Increment(bitlist.GetSegmentBits(), counterLabel.WithCategory(BitsCategory.MV));
         
         // Y-channel
+        Debug("- Coding Y");
         ComputeResidual(_YBuffer, _YBufferPrev, 1, blockMotion, output: _workmem1, intraRefresh);
         Forward(config.BlockSize, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize, _workmem2, intraRefresh, false);
-        Debug("- Coding Y");
         config.Coder.Encode(config.BlockSize, _workmem2, output: bitlist);
-        
-        var l1 = bitlist.Count;
+        config.BitsCounter.Increment(bitlist.GetSegmentBits(), counterLabel.WithCategory(BitsCategory.Luma));
         
         // Co-channel
+        Debug("- Coding Co");
         ComputeResidual(_CoBuffer, _CoBufferPrev, config.UVDownsample, blockMotion, output: _workmem1, intraRefresh);
         Forward(config.BlockSize/config.UVDownsample, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true);
-        Debug("- Coding Co");
         config.Coder.Encode(config.BlockSize/config.UVDownsample, _workmem2, output: bitlist);
-        
-        var l2 = bitlist.Count;
+        config.BitsCounter.Increment(bitlist.GetSegmentBits(), counterLabel.WithCategory(BitsCategory.Chroma1));
         
         // Cg-channel
+        Debug("- Coding Cg");
         ComputeResidual(_CgBuffer, _CgBufferPrev, config.UVDownsample, blockMotion, output: _workmem1, intraRefresh);
         Forward(config.BlockSize/config.UVDownsample, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true);
-        Debug("- Coding Cg");
         config.Coder.Encode(config.BlockSize/config.UVDownsample, _workmem2, output: bitlist);
+        config.BitsCounter.Increment(bitlist.GetSegmentBits(), counterLabel.WithCategory(BitsCategory.Chroma2));
         
-        var l3 = bitlist.Count;
+        /*var l3 = bitlist.Count;
         
-        var arr = bitlist.GetArray();
+        var arr = ;
         var writeSizeBytes = Math.Ceiling(arr.Count / 8f) + 1f;
 
         var vecBits = l0;
@@ -278,11 +231,14 @@ public class EncoderCore(CodecConfig config)
         Info($"- y: {ySize*100.0:F2}%");
         Info($"- co: {coSize*100.0:F2}%");
         Info($"- cg: {cgSize*100.0:F2}%");
-        Info($"- overhead: {overhead*100.0:F2}%");
+        Info($"- overhead: {overhead*100.0:F2}%");*/
         
         using (FlameRecorder.Scope("encoder_writeBitArray"))
         {
-            byteStream.WriteBitArray(arr, small:true);
+            var count0 = byteStream.Count;
+            byteStream.WriteBitArray(bitlist.GetArray(), small:true);
+            var overheadBits = (byteStream.Count - count0) * 8 - bitlist.Count;
+            config.BitsCounter.Increment(overheadBits, counterLabel.WithCategory(BitsCategory.BlockOverhead));
         }
     }
 
@@ -398,7 +354,7 @@ public class EncoderCore(CodecConfig config)
                 blockSize);
         }
             
-        // var sad = 0;
+        var sad = 0f;
         
         using (FlameRecorder.Scope("ComputeResidual_Diff"))
         {
@@ -408,6 +364,7 @@ public class EncoderCore(CodecConfig config)
                 if (intraRefresh)
                 {
                     output[x, y] = block[x, y];
+                    sad += block[x, y];
                 }
                 else
                 {
@@ -415,13 +372,13 @@ public class EncoderCore(CodecConfig config)
                     var prevValue = blockPrev[x, y];
                     // var residual = currValue - (prevValue - (prevValue >> 3));
                     var residual = currValue - prevValue;
-                    // sad += Math.Abs(residual);
+                    sad += Math.Abs(residual);
                     output[x, y] = MathUtils.BClamp(residual + 127);
                 }
             }
         }
         
-        // Debug($"residual SAD: {sad}");
+        Debug($"residual SAD: {sad / (blockSize*blockSize)}");
     }
 
     private void ApplyResidual(byte[,] blockPrev, byte[,] block, int downsample, EstimatedMotion blockMotion, bool intraRefresh)
@@ -507,7 +464,12 @@ public class EncoderCore(CodecConfig config)
                 
                 if (inverse)
                 {
-                    workmem[x + 8*xb, y + 8*yb] *= q;
+                    int v = workmem[x + 8 * xb, y + 8 * yb];
+                    if (v != 0)
+                    {
+                        int sign = Math.Sign(v);
+                        workmem[x + 8*xb, y + 8*yb] = v * q + sign * (q / 3);
+                    }
                 }
                 else
                 {
