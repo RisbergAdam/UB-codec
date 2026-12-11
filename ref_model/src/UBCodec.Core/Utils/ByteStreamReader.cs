@@ -20,9 +20,16 @@ public class ByteStreamReader(byte[] _array)
         return (ushort) value;
     }
 
+    public uint ReadUInt32()
+    {
+        var value = _array[_ix] | (_array[_ix + 1] << 8) | (_array[_ix + 2] << 16) | (_array[_ix + 3] << 24);
+        _ix += 4;
+        return (uint) value;
+    }
+
     public BitArray ReadBitArray(bool small = false)
     {
-        var byteCount = small ? ReadUInt8() : ReadUInt16();
+        var byteCount = small ? ReadUInt8() : (int)ReadUInt32();
         var bytes = _array.AsSpan().Slice(_ix, byteCount).ToArray();
         var value = new BitArray(bytes);
         _ix += byteCount;

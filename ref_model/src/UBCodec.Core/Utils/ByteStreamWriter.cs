@@ -1,5 +1,4 @@
 using System.Collections;
-using static UBCodec.Core.Utils.EncoderLog;
 
 namespace UBCodec.Core.Utils;
 
@@ -24,6 +23,15 @@ public class ByteStreamWriter
         return this;
     }
 
+    public ByteStreamWriter WriteUInt32(uint v)
+    {
+        _list.Add((byte)((v >> 0) & 0xFF));
+        _list.Add((byte)((v >> 8) & 0xFF));
+        _list.Add((byte)((v >> 16) & 0xFF));
+        _list.Add((byte)((v >> 24) & 0xFF));
+        return this;
+    }
+
     public ByteStreamWriter WriteBitArray(BitArray array, bool small = false)
     {
         var arrBytes = (array.Count - 1) / 8 + 1;
@@ -33,7 +41,9 @@ public class ByteStreamWriter
             WriteUInt8((byte) arrBytes);
         }
         else
-            WriteUInt16((ushort) arrBytes);
+        {
+            WriteUInt32((uint)arrBytes);
+        }
         
         for (var i = 0; i < arrBytes; i++)
         {
