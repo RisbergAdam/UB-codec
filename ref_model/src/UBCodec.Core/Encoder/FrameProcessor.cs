@@ -20,6 +20,8 @@ public class FrameProcessor(CodecConfig config)
             Category = BitsCategory.FrameHeader,
         });
         
+        var bitlist = new BitList();
+        
         var xBlocks = curr.Width / config.BlockSize;
         var yBlocks = curr.Height / config.BlockSize;
         for (var yBlock = 0; yBlock < yBlocks; yBlock++)
@@ -31,8 +33,15 @@ public class FrameProcessor(CodecConfig config)
                 config.BlockSize,
                 config.BlockSize);
             _core.LoadBlock(prev, curr, region);
-            _core.Encode(byteStream, frameSeq);
+            _core.Encode(bitlist, frameSeq);
         }
+
+        byteStream.WriteBitArray(bitlist.GetArray());
+        config.BitsCounter.Increment(2, new ()
+        {
+            FrameIndex = frameSeq,
+            Category = BitsCategory.FrameHeader,
+        });
         
         var bytes = byteStream.GetArray();
         
@@ -54,6 +63,8 @@ public class FrameProcessor(CodecConfig config)
         var byteStream = new ByteStreamReader(encoded);
         var (frameSeq, width, height) = DecodeHeader(byteStream);
         
+        var bits = BitList.FromArray(byteStream.ReadBitArray());
+        
         var xBlocks = width / config.BlockSize;
         var yBlocks = height / config.BlockSize;
         for (var yBlock = 0; yBlock < yBlocks; yBlock++)
@@ -66,7 +77,7 @@ public class FrameProcessor(CodecConfig config)
                 Width = config.BlockSize,
                 Height = config.BlockSize
             };
-            _core.Decode(byteStream, prev, curr, frameSeq);   
+            _core.Decode(bits, prev, curr, frameSeq);   
         }
     }
 }

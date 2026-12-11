@@ -37,6 +37,8 @@ public class CodecConfig
     
     public BitsCounter BitsCounter { get; set; } = new();
     
+    public MVCounter MVCounter { get; set; } = new();
+    
     public static CodecConfig DefaultConfig() => new()
     {
         UVDownsample = 2,

@@ -19,7 +19,7 @@ public class VideoEncoderTest : IntegrationTest
         var files = await Ffmpeg.SplitVideo(filters => filters
             .WithInput(Path.Join(_root, "resources", "drone10_720p_60.mp4"))
             .WithOutputFolder(_artifacts)
-            .MaxFrames(10)
+            .MaxFrames(20)
             .Scale("0.5")
             .Crop(new Rectangle()
             {
@@ -60,8 +60,18 @@ public class VideoEncoderTest : IntegrationTest
 
             var breakdownStr = string.Join(", ", bitsBreakdown.Select(x => 
                 $"{x.Category}: {x.Bits} ({100.0 * x.Bits / Math.Max(1, frameBits):F1}%)"));
-
+            
             Console.WriteLine($"Frame {i,3}: {frameBits,7} bits | {breakdownStr}");
+            
+            var mvBreakdown = config.MVCounter.Counter
+                .Where(kv => kv.Key.FrameIndex == i)
+                .OrderByDescending(kv => kv.Value)
+                .ToList();
+            
+            var mvStr = string.Join(", ", mvBreakdown.Select(x => 
+                $"[{x.Key.X},{x.Key.Y}]: {x.Value}"));
+            
+            Console.WriteLine($"MV: {mvStr}");
 
             /*if (i >= 3) {
                 // config.LogLevel = LogLevel.Trace;
