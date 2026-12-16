@@ -8,13 +8,7 @@ public class GolombRiceCoder : ICoder
     public int GolombCoefCount { get; set; } = 2; // GR parameter for coefficient values
     public int GolombCoef { get; set; } = 8; // GR parameter for coefficient values
     public int GolombZeroRun { get; set; } = 2; // GR parameter for zero-run lengths
-    
-    private const int MedianK = 4;
 
-    // ── coding modes (2-bit header) ───────────────────────────────────
-    // 00 = all-zero, 01 = normal, 10 = median
-    private enum CodingMode { AllZero = 0, Normal = 1, Median = 2 }
-    
     private static readonly (int x, int y)[] ZigZag8x8 =
     [
         (0,0), (1,0), (0,1), (0,2), (1,1), (2,0), (3,0), (2,1),
@@ -27,12 +21,19 @@ public class GolombRiceCoder : ICoder
         (5,6), (4,7), (5,7), (6,6), (7,5), (7,6), (6,7), (7,7)
     ];
 
-    public void Encode(int blockSize, int[,] input, BitList output)
+    public void Encode(CodecConfig config, DataRegion<int> input, BitList output)
     {
         using var _ = FlameRecorder.Scope();
         
-        for (int yb = 0; yb < blockSize / 8; yb++)
-        for (int xb = 0; xb < blockSize / 8; xb++)
+        config.BlockCounter.Increment(1, new() { Category = BlockCategory.Block });
+        
+        var emptySubBlocks = 0;
+        var totalSubBlocks = (input.Height / 8) * (input.Width / 8);
+
+        var subBlockTuples = new List<List<(int, int)>>();
+        
+        for (int yb = 0; yb < input.Height / 8; yb++)
+        for (int xb = 0; xb < input.Width / 8; xb++)
         {
             Trace($"Encode block {xb}, {yb}");
             
@@ -43,7 +44,7 @@ public class GolombRiceCoder : ICoder
             
             foreach (var (x, y) in ZigZag8x8)
             {
-                flat[ix++] = input[xb * 8 + x, yb * 8 + y];
+                flat[ix++] = input.Data[xb * 8 + x, yb * 8 + y];
             }
             
             foreach (int coef in flat)
@@ -61,8 +62,28 @@ public class GolombRiceCoder : ICoder
             }
             
             TraceInline($"count: {tuples.Count} ");
+            
+            subBlockTuples.Add(tuples);
 
+            if (tuples.Count == 0)
+            {
+                emptySubBlocks++;
+            }
+        }
+
+        foreach (var tuples in subBlockTuples)
+        {
             EncodeTuples(tuples, output);
+        }
+        
+        // telemetry
+        
+        config.BlockCounter.Increment(totalSubBlocks, new() { Category = BlockCategory.SubBlock });
+        config.BlockCounter.Increment(emptySubBlocks, new() { Category = BlockCategory.EmptySubBlock });
+
+        if (emptySubBlocks == totalSubBlocks)
+        {
+            config.BlockCounter.Increment(1, new() { Category = BlockCategory.EmptyBlock });
         }
     }
 
@@ -113,12 +134,12 @@ public class GolombRiceCoder : ICoder
         }
     }
 
-    public void Decode(int blockSize, BitList bits, int[,] output)
+    public void Decode(CodecConfig config, BitList bits, DataRegion<int> output)
     {
         using var _ = FlameRecorder.Scope();
         
-        for (int yb = 0; yb < blockSize / 8; yb++)
-        for (int xb = 0; xb < blockSize / 8; xb++)
+        for (int yb = 0; yb < output.Height / 8; yb++)
+        for (int xb = 0; xb < output.Width / 8; xb++)
         {
             var flat = new int[8*8];
             int decoded = 0;
@@ -159,7 +180,7 @@ public class GolombRiceCoder : ICoder
             int ix = 0;
             foreach (var (x, y) in ZigZag8x8)
             {
-                output[xb * 8 + x, yb * 8 + y] = flat[ix++];
+                output.Data[xb * 8 + x, yb * 8 + y] = flat[ix++];
             }
         }
     }

@@ -160,10 +160,10 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
         var outputFolder = Path.Join(_artifacts, "input");
 
         var frameFiles = await Ffmpeg.SplitVideo(filters => filters
-            .WithInput(Path.Join(_root, "resources", "drone10_720p_60.mp4"))
+            .WithInput(Path.Join(_root, "resources", "skiing_720p_60.mp4"))
             .WithOutputFolder(outputFolder)
             // .Scale("0.5")
-            .MaxFrames(60*4)
+            .MaxFrames(60*10)
             // .SkipFrames(600)
             .BlockAlign(config.BlockSize));
         
@@ -254,6 +254,7 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
                 await File.WriteAllTextAsync(Path.Join(_root, "report.csv"), sb.ToString());
             } catch (Exception ex) {
                 TestContext.Progress.WriteLine($"Failed encoder: {encoder.Name}");
+                throw;
             }
         }
     }

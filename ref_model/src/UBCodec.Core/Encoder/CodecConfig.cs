@@ -39,6 +39,8 @@ public class CodecConfig
     
     public MVCounter MVCounter { get; set; } = new();
     
+    public BlockCounter BlockCounter { get; set; } = new();
+    
     public static CodecConfig DefaultConfig() => new()
     {
         UVDownsample = 2,

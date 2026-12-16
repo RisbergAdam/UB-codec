@@ -16,11 +16,11 @@ public class GolombRiceCoder2 : ICoder
     // 00 = all-zero, 01 = normal, 10 = median
     private enum CodingMode { AllZero = 0, Normal = 1, Median = 2 }
 
-    public void Encode(int blockSize, int[,] input, BitList output)
+    public void Encode(CodecConfig config, DataRegion<int> input, BitList output)
     {
         using var _ = FlameRecorder.Scope();
         
-        int total = blockSize * blockSize;
+        int total = input.Width * input.Height;
         var flat = new int[total];
         int ix = 0;
 
@@ -29,10 +29,10 @@ public class GolombRiceCoder2 : ICoder
         for (int y = 0; y < 8; y++)
         for (int x = 0; x < 8; x++)
         {
-            for (int yb = 0; yb < blockSize / 8; yb++)
-            for (int xb = 0; xb < blockSize / 8; xb++)
+            for (int yb = 0; yb < input.Height / 8; yb++)
+            for (int xb = 0; xb < input.Width / 8; xb++)
             {
-                flat[ix++] = input[xb * 8 + x, yb * 8 + y];
+                flat[ix++] = input.Data[xb * 8 + x, yb * 8 + y];
             }
         }
         
@@ -154,11 +154,11 @@ public class GolombRiceCoder2 : ICoder
         return error <= 10;
     }
 
-    public void Decode(int blockSize, BitList bits, int[,] output)
+    public void Decode(CodecConfig config, BitList bits, DataRegion<int> output)
     {
         using var _ = FlameRecorder.Scope();
         
-        int total = blockSize * blockSize;
+        int total = output.Width * output.Height;
         var flat = new int[total];
         int decoded = 0;
 
@@ -199,10 +199,10 @@ public class GolombRiceCoder2 : ICoder
         for (int y = 0; y < 8; y++)
         for (int x = 0; x < 8; x++)
         {
-            for (int yb = 0; yb < blockSize / 8; yb++)
-            for (int xb = 0; xb < blockSize / 8; xb++)
+            for (int yb = 0; yb < output.Height / 8; yb++)
+            for (int xb = 0; xb < output.Width / 8; xb++)
             {
-                output[xb * 8 + x, yb * 8 + y] = flat[ix++];
+                output.Data[xb * 8 + x, yb * 8 + y] = flat[ix++];
             }
         }
     }

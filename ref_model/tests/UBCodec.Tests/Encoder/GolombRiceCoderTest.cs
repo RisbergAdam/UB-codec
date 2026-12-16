@@ -37,7 +37,7 @@ public class GolombRiceCoderTest
         for (var i = 0; i < 10000; i++)
         {
             var bits = new BitList();
-            coder.Encode(16, data1, bits);
+            coder.Encode(Config(16), Region(data1), bits);
         }
         sw.Stop();
         Console.WriteLine($"Encoded in {sw.ElapsedMilliseconds} ms");
@@ -132,13 +132,13 @@ public class GolombRiceCoderTest
                 GolombZeroRun = p2
             };
             var bits = new BitList();
-            coder.Encode(blockSize, data1, bits);
+            coder.Encode(Config(blockSize), Region(data1), bits);
 
             var encodedBits = bits.Count;
             results.Add((encodedBits, p1, p2));
             
             var output = new int[blockSize, blockSize];
-            coder.Decode(blockSize, bits, output);
+            coder.Decode(Config(blockSize), bits, Region(output));
             
             for (var y = 0; y < blockSize; y++)
             for (var x = 0; x < blockSize; x++)
@@ -170,12 +170,12 @@ public class GolombRiceCoderTest
             GolombCoef = 32
         };
         var bits = new BitList();
-        coder.Encode(8, data1, bits);
+        coder.Encode(Config(8), Region(data1), bits);
 
         var encodedBits = bits.Count;
         
         var output = new int[8, 8];
-        coder.Decode(8, bits, output);
+        coder.Decode(Config(8), bits, Region(output));
         
         for (var y = 0; y < 8; y++)
         for (var x = 0; x < 8; x++)
@@ -201,10 +201,10 @@ public class GolombRiceCoderTest
 
         var coder = new GolombRiceCoder();
         var bits = new BitList();
-        coder.Encode(8, data, bits);
+        coder.Encode(Config(8), Region(data), bits);
 
         var output = new int[8, 8];
-        coder.Decode(8, bits, output);
+        coder.Decode(Config(8), bits, Region(output));
 
         for (var y = 0; y < 8; y++)
         for (var x = 0; x < 8; x++)
@@ -232,11 +232,11 @@ public class GolombRiceCoderTest
 
         var coder = new GolombRiceCoder();
         var bits = new BitList();
-        coder.Encode(8, data, bits);
+        coder.Encode(Config(8), Region(data), bits);
         Console.WriteLine($"Coded bits: {bits.Count}");
 
         var output = new int[8, 8];
-        coder.Decode(8, bits, output);
+        coder.Decode(Config(8), bits, Region(output));
 
         for (var y = 0; y < 8; y++)
         for (var x = 0; x < 8; x++)
@@ -277,10 +277,10 @@ public class GolombRiceCoderTest
 
         var coder = new GolombRiceCoder();
         var bits = new BitList();
-        coder.Encode(8, data, bits);
+        coder.Encode(Config(8), Region(data), bits);
 
         var output = new int[8, 8];
-        coder.Decode(8, bits, output);
+        coder.Decode(Config(8), bits, Region(output));
 
         for (var y = 0; y < 8; y++)
         for (var x = 0; x < 8; x++)
@@ -307,10 +307,10 @@ public class GolombRiceCoderTest
 
         var coder = new GolombRiceCoder();
         var bits = new BitList();
-        coder.Encode(8, data, bits);
+        coder.Encode(Config(8), Region(data), bits);
 
         var output = new int[8, 8];
-        coder.Decode(8, bits, output);
+        coder.Decode(Config(8), bits, Region(output));
 
         // Normal mode → exact round-trip
         for (var y = 0; y < 8; y++)
@@ -354,7 +354,7 @@ public class GolombRiceCoderTest
 
             EncoderLog.Level = LogLevel.Trace;
             var bits = new BitList();
-            coder.Encode(8, data, bits);
+            coder.Encode(Config(8), Region(data), bits);
             
             Console.WriteLine($"Test M: {m} ZM: {zm} bites: {bits.Count}");
         }
@@ -369,8 +369,17 @@ public class GolombRiceCoderTest
         var coder = new GolombRiceCoder();
         var bitlist = new BitList();
         
-        coder.Encode(16, data, bitlist);
+        coder.Encode(Config(16), Region(data), bitlist);
     }
+
+    private static CodecConfig Config(int blockSize) => new() { BlockSize = blockSize };
+
+    private static DataRegion<int> Region(int[,] data) => new()
+    {
+        Data = data,
+        Width = data.GetLength(0),
+        Height = data.GetLength(1),
+    };
 
     private int[,] DataFromTuples(int blockSize, string input)
     {

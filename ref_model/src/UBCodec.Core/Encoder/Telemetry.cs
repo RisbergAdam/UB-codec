@@ -28,3 +28,20 @@ public readonly record struct MVLabels(
 );
 
 public class MVCounter : LabeledCounter<MVLabels>;
+
+public enum BlockCategory
+{
+    None,
+    Block,
+    EmptyBlock,
+    SubBlock,
+    EmptySubBlock,
+}
+
+public readonly record struct BlockLabels(
+    int FrameIndex = -1,
+    string Channel = "",
+    BlockCategory Category = BlockCategory.None
+);
+
+public class BlockCounter : LabeledCounter<BlockLabels>;

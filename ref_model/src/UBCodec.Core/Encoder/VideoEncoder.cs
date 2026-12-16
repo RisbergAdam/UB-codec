@@ -58,8 +58,12 @@ public class VideoEncoder(CodecConfig config)
 
     private void EnsureBuffers(int width, int height)
     {
-        Reference ??= PlanarImage.FromSize(width, height, config.UVDownsample);
-        _reconstructed ??= PlanarImage.FromSize(width, height, config.UVDownsample);
+        if (Reference is null)
+        {
+            EncoderLog.Info($"{nameof(VideoEncoder)}: allocating {width}x{height} buffer");
+            Reference = PlanarImage.FromSize(width, height, config.UVDownsample);
+            _reconstructed = PlanarImage.FromSize(width, height, config.UVDownsample);
+        }
     }
     
 }

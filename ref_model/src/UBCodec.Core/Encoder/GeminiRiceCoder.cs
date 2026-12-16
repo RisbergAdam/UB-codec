@@ -22,19 +22,20 @@ public class GeminiRiceCoder : ICoder
         (5,6), (4,7), (5,7), (6,6), (7,5), (7,6), (6,7), (7,7)
     ];
 
-    public void Encode(int blockSize, int[,] input, BitList output)
+    public void Encode(CodecConfig config, DataRegion<int> input, BitList output)
     {
         using var _ = FlameRecorder.Scope();
 
-        int subBlocks = blockSize / 8;
-        int totalSubBlocks = subBlocks * subBlocks;
+        int subBlocksX = input.Width / 8;
+        int subBlocksY = input.Height / 8;
+        int totalSubBlocks = subBlocksX * subBlocksY;
 
         // 1. Find minimum non-zero magnitude across the macroblock
         int minAbs = int.MaxValue;
-        for (int y = 0; y < blockSize; y++)
-        for (int x = 0; x < blockSize; x++)
+        for (int y = 0; y < input.Height; y++)
+        for (int x = 0; x < input.Width; x++)
         {
-            int v = Math.Abs(input[x, y]);
+            int v = Math.Abs(input.Data[x, y]);
             if (v > 0 && v < minAbs)
                 minAbs = v;
         }
@@ -65,15 +66,15 @@ public class GeminiRiceCoder : ICoder
         int activeCount = 0;
         int idx = 0;
 
-        for (int yb = 0; yb < subBlocks; yb++)
-        for (int xb = 0; xb < subBlocks; xb++)
+        for (int yb = 0; yb < subBlocksY; yb++)
+        for (int xb = 0; xb < subBlocksX; xb++)
         {
             var tuples = new List<(int z, int coef)>(16);
             int zeroes = 0;
 
             foreach (var (x, y) in ZigZag8x8)
             {
-                int coef = input[xb * 8 + x, yb * 8 + y];
+                int coef = input.Data[xb * 8 + x, yb * 8 + y];
                 if (coef == 0)
                 {
                     zeroes++;
@@ -177,14 +178,15 @@ public class GeminiRiceCoder : ICoder
         }
     }
 
-    public void Decode(int blockSize, BitList bits, int[,] output)
+    public void Decode(CodecConfig config, BitList bits, DataRegion<int> output)
     {
         using var _ = FlameRecorder.Scope();
 
-        Array.Clear(output, 0, output.Length);
+        Array.Clear(output.Data, 0, output.Data.Length);
 
-        int subBlocks = blockSize / 8;
-        int totalSubBlocks = subBlocks * subBlocks;
+        int subBlocksX = output.Width / 8;
+        int subBlocksY = output.Height / 8;
+        int totalSubBlocks = subBlocksX * subBlocksY;
 
         if (bits.ReadBit() == 0)
             return;
@@ -224,8 +226,8 @@ public class GeminiRiceCoder : ICoder
         Span<int> runs = stackalloc int[64];
         int sIdx = 0;
 
-        for (int yb = 0; yb < subBlocks; yb++)
-        for (int xb = 0; xb < subBlocks; xb++)
+        for (int yb = 0; yb < subBlocksY; yb++)
+        for (int xb = 0; xb < subBlocksX; xb++)
         {
             if (!activeMask[sIdx++])
                 continue;
@@ -272,7 +274,7 @@ public class GeminiRiceCoder : ICoder
             {
                 zzIndex += runs[i];
                 var (x, y) = ZigZag8x8[zzIndex++];
-                output[xb * 8 + x, yb * 8 + y] = coefs[i];
+                output.Data[xb * 8 + x, yb * 8 + y] = coefs[i];
             }
         }
     }

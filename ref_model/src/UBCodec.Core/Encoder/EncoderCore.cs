@@ -7,6 +7,14 @@ using static UBCodec.Core.Utils.EncoderLog;
 
 namespace UBCodec.Core.Encoder;
 
+public struct DataRegion<T>
+{
+    public T[,] Data;
+    public int Width;
+    public int Height;
+}
+
+
 public class EncoderCore(CodecConfig config)
 {
     private byte[,] _YBufferPrev = new byte[0,0];
@@ -19,6 +27,9 @@ public class EncoderCore(CodecConfig config)
     
     private byte[,] _workmem1 = new byte[0,0];
     private int[,] _workmem2 = new int[0,0];
+    
+    private DataRegion<int> _lumaRegion;
+    private DataRegion<int> _chromaRegion;
     
     public Rectangle Region;
 
@@ -73,6 +84,19 @@ public class EncoderCore(CodecConfig config)
         EnsureBuffer(ref _CgBufferPrev, chromaWindowSize);
         EnsureBuffer(ref _workmem1, blockSize);
         EnsureBuffer(ref _workmem2, blockSize);
+        
+        _lumaRegion = new DataRegion<int>
+        {
+            Data = _workmem2,
+            Width = blockSize,
+            Height = blockSize,
+        };
+        _chromaRegion = new DataRegion<int>
+        {
+            Data = _workmem2,
+            Width = chromaBlockSize,
+            Height = chromaBlockSize,
+        };
 
         for (var x = 0; x < blockSize; x++)
             CopyRun(curr.LBuffer, (region.X + x) * curr.Height + region.Y, _YBuffer, x * blockSize, blockSize);
@@ -175,7 +199,9 @@ public class EncoderCore(CodecConfig config)
         Info($"block motion: {blockMotion.X - config.ReferenceBlockPadding} {blockMotion.Y - config.ReferenceBlockPadding} error {blockMotion.Error}");
         var intraRefresh = IsIntraRefresh(frameSeq);
         
-        var counterLabel = new BitsLabels()
+
+        
+        var counterLabel = new BitsLabels
         {
             FrameIndex = frameSeq,
             BlockX = Region.X,
@@ -186,28 +212,48 @@ public class EncoderCore(CodecConfig config)
         config.BitsCounter.Increment(bitlist.GetSegmentBits(), counterLabel.WithCategory(BitsCategory.MV));
         
         // Y-channel
+        config.BlockCounter.SetLabelMapper(label =>
+            label with
+            {
+                FrameIndex = frameSeq,
+                Channel = "luma"
+            });
+        
         Debug("- Coding Y");
         ComputeResidual(_YBuffer, _YBufferPrev, 1, blockMotion, output: _workmem1, intraRefresh);
-        
         Forward(config.BlockSize, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize, _workmem2, intraRefresh, false);
-        config.Coder.Encode(config.BlockSize, _workmem2, output: bitlist);
+        config.Coder.Encode(config, _lumaRegion, output: bitlist);
         config.BitsCounter.Increment(bitlist.GetSegmentBits(), counterLabel.WithCategory(BitsCategory.Luma));
         
         // Co-channel
+        config.BlockCounter.SetLabelMapper(label =>
+            label with
+            {
+                FrameIndex = frameSeq,
+                Channel = "chroma1"
+            });
+        
         Debug("- Coding Co");
         ComputeResidual(_CoBuffer, _CoBufferPrev, config.UVDownsample, blockMotion, output: _workmem1, intraRefresh);
         Forward(config.BlockSize/config.UVDownsample, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true);
-        config.Coder.Encode(config.BlockSize/config.UVDownsample, _workmem2, output: bitlist);
+        config.Coder.Encode(config, _chromaRegion, output: bitlist);
         config.BitsCounter.Increment(bitlist.GetSegmentBits(), counterLabel.WithCategory(BitsCategory.Chroma1));
         
         // Cg-channel
+        config.BlockCounter.SetLabelMapper(label =>
+            label with
+            {
+                FrameIndex = frameSeq,
+                Channel = "chroma2"
+            });
+        
         Debug("- Coding Cg");
         ComputeResidual(_CgBuffer, _CgBufferPrev, config.UVDownsample, blockMotion, output: _workmem1, intraRefresh);
         Forward(config.BlockSize/config.UVDownsample, _workmem1, _workmem2);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true);
-        config.Coder.Encode(config.BlockSize/config.UVDownsample, _workmem2, output: bitlist);
+        config.Coder.Encode(config, _chromaRegion, output: bitlist);
         config.BitsCounter.Increment(bitlist.GetSegmentBits(), counterLabel.WithCategory(BitsCategory.Chroma2));
     }
 
@@ -218,19 +264,19 @@ public class EncoderCore(CodecConfig config)
         var intraRefresh = IsIntraRefresh(frameSeq);
 
         // Y-channel
-        config.Coder.Decode(config.BlockSize, bits, _workmem2);
+        config.Coder.Decode(config, bits, _lumaRegion);
         QuantizeCoefficients(config.BlockSize, _workmem2, intraRefresh, false, inverse:true);
         Inverse(config.BlockSize, _workmem2, _workmem1);
         ApplyResidual(_YBufferPrev, _YBuffer, 1, blockMotion, intraRefresh);
         
         // Co-channel
-        config.Coder.Decode(config.BlockSize/config.UVDownsample, bits, _workmem2);
+        config.Coder.Decode(config, bits, _chromaRegion);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true, inverse:true);
         Inverse(config.BlockSize/config.UVDownsample, _workmem2, _workmem1);
         ApplyResidual(_CoBufferPrev, _CoBuffer, config.UVDownsample, blockMotion, intraRefresh);
         
         // Cg-channel
-        config.Coder.Decode(config.BlockSize/config.UVDownsample, bits, _workmem2);
+        config.Coder.Decode(config, bits, _chromaRegion);
         QuantizeCoefficients(config.BlockSize/config.UVDownsample, _workmem2, intraRefresh, true, inverse:true);
         Inverse(config.BlockSize/config.UVDownsample, _workmem2, _workmem1);
         ApplyResidual(_CgBufferPrev, _CgBuffer, config.UVDownsample, blockMotion, intraRefresh);

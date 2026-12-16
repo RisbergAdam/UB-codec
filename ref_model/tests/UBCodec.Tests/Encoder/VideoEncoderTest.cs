@@ -17,15 +17,15 @@ public class VideoEncoderTest : IntegrationTest
         var encoder = new VideoEncoder(config);
         
         var files = await Ffmpeg.SplitVideo(filters => filters
-            .WithInput(Path.Join(_root, "resources", "drone10_720p_60.mp4"))
+            .WithInput(Path.Join(_root, "resources", "skiing_720p_60.mp4"))
             .WithOutputFolder(_artifacts)
-            .MaxFrames(20)
-            .Scale("0.5")
-            .Crop(new Rectangle()
+            .MaxFrames(60)
+            // .Scale("0.5")
+            /*.Crop(new Rectangle()
             {
                 Width = 10 * config.BlockSize,
                 Height = 5 * config.BlockSize,
-            })
+            })*/
             .BlockAlign(config.BlockSize));
 
         var frameReader = new AsyncFrameReader(config.UVDownsample, prefetchCount: 30);
@@ -45,6 +45,8 @@ public class VideoEncoderTest : IntegrationTest
             var reconstructed = encoder.Reference!;
             frameWriter.Enqueue(reconstructed.ToBitmap());
             
+            // frame bits telemetry
+            
             var frameBits = config.BitsCounter.Counter.Where(kv => kv.Key.FrameIndex == i).Sum(kv => kv.Value);
 
             var bitsBreakdown = config.BitsCounter.Counter
@@ -63,7 +65,9 @@ public class VideoEncoderTest : IntegrationTest
             
             Console.WriteLine($"Frame {i,3}: {frameBits,7} bits | {breakdownStr}");
             
-            var mvBreakdown = config.MVCounter.Counter
+            // movement vectors telemetry
+            
+            /*var mvBreakdown = config.MVCounter.Counter
                 .Where(kv => kv.Key.FrameIndex == i)
                 .OrderByDescending(kv => kv.Value)
                 .ToList();
@@ -71,7 +75,24 @@ public class VideoEncoderTest : IntegrationTest
             var mvStr = string.Join(", ", mvBreakdown.Select(x => 
                 $"[{x.Key.X},{x.Key.Y}]: {x.Value}"));
             
-            Console.WriteLine($"MV: {mvStr}");
+            Console.WriteLine($"MV: {mvStr}");*/
+            
+            // block count telemetry
+
+            var blocksBreakdown = config.BlockCounter.Counter
+                .Where(kv => kv.Key.FrameIndex == i)
+                .GroupBy(kv => $"{kv.Key.Category}-{kv.Key.Channel}")
+                .Select(group => new
+                {
+                    Category = group.Key,
+                    Count = group.Sum(kv => kv.Value),
+                })
+                .ToList();
+
+            var blocksStr = string.Join(", ", blocksBreakdown.Select(x =>
+                $"[{x.Category}]: {x.Count}"));
+            
+            Console.WriteLine($"Blocks: {blocksStr}");
 
             /*if (i >= 3) {
                 // config.LogLevel = LogLevel.Trace;

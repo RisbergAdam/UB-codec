@@ -5,7 +5,8 @@ namespace UBCodec.Core.Encoder;
 
 public interface ICoder
 {
-    public void Encode(int blockSize, int[,] input, BitList output);
     
-    public void Decode(int blockSize, BitList input, int[,] output);
+    public void Encode(CodecConfig config, DataRegion<int> input, BitList output);
+    
+    public void Decode(CodecConfig config, BitList input, DataRegion<int> output);
 }
