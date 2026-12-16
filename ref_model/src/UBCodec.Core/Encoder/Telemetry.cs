@@ -34,6 +34,7 @@ public enum BlockCategory
     None,
     Block,
     EmptyBlock,
+    ZeroMV,
     SubBlock,
     EmptySubBlock,
 }

@@ -5,7 +5,7 @@ using static UBCodec.Core.Utils.EncoderLog;
 
 public class GolombRiceCoder : ICoder
 {
-    public int GolombCoefCount { get; set; } = 2; // GR parameter for coefficient values
+    public int GolombCoefCount { get; set; } = 4; // GR parameter for coefficient values
     public int GolombCoef { get; set; } = 8; // GR parameter for coefficient values
     public int GolombZeroRun { get; set; } = 2; // GR parameter for zero-run lengths
 
@@ -71,9 +71,17 @@ public class GolombRiceCoder : ICoder
             }
         }
 
-        foreach (var tuples in subBlockTuples)
+        if (subBlockTuples.All(tuples => tuples.Count == 0))
         {
-            EncodeTuples(tuples, output);
+            output.AddBit(0);
+        }
+        else
+        {
+            output.AddBit(1);
+            foreach (var tuples in subBlockTuples)
+            {
+                EncodeTuples(tuples, output);
+            }
         }
         
         // telemetry
@@ -137,6 +145,18 @@ public class GolombRiceCoder : ICoder
     public void Decode(CodecConfig config, BitList bits, DataRegion<int> output)
     {
         using var _ = FlameRecorder.Scope();
+        
+        if (bits.ReadBit() == 0)
+        {
+            // all sub-blocks empty
+            for (int y = 0; y < output.Height; y++)
+            for (int x = 0; x < output.Width; x++)
+            {
+                output.Data[x, y] = 0;
+            }
+            
+            return;
+        }
         
         for (int yb = 0; yb < output.Height / 8; yb++)
         for (int xb = 0; xb < output.Width / 8; xb++)

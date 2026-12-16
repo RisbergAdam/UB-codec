@@ -311,6 +311,16 @@ public class EncoderCore(CodecConfig config)
     {
         var xm = (int)((me.X - config.ReferenceBlockPadding) * 4f);
         var ym = (int)((me.Y - config.ReferenceBlockPadding) * 4f);
+
+        if (xm == 0 && ym == 0)
+        {
+            config.BlockCounter.Increment(1, new BlockLabels()
+            {
+                FrameIndex = frameSeq,
+                Category = BlockCategory.ZeroMV,
+                Channel = "all"
+            });
+        }
         
         config.MVCounter.Increment(1, new()
         {

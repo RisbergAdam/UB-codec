@@ -10,65 +10,41 @@ public class CodecPreset
 
     public int IntraRefreshColumns = 1;
 
-    public int QuantDropoff = 0;
+    public int GolombCoefCount;
 
-    public int GolombM;
+    public int GolombCoef;
 
-    public int GolombZM;
+    public int GolombZeroRun;
+
+    public int MotionVecK = 4;
 
     public CodecConfig Apply(CodecConfig config)
     {
         config.InterQuality = InterQuality;
         config.IntraQuality = IntraQuality;
         config.IntraRefreshColumns = IntraRefreshColumns;
-        config.QuantDropoff = QuantDropoff;
+        config.MotionVecK = MotionVecK;
         
         try {
             dynamic coder = config.Coder;
-            coder.GolombM = GolombM;
-            coder.GolombZM = GolombZM;
+
+            coder.GolombCoefCount = GolombCoefCount;
+            coder.GolombCoef = GolombCoef;
+            coder.GolombZeroRun = GolombZeroRun;
         } catch (RuntimeBinderException) {}
 
         return config;
     }
-    
-    public static CodecPreset PerfectQuality = new()
-    {
-        // 3.12 BPP, 39.57 PSNR
-        GolombM = 4,
-        GolombZM = 2,
-        InterQuality = 16,
-        IntraQuality = 10,
-        IntraRefreshColumns = 2,
-    };
-
-    public static CodecPreset HighQuality = new()
-    {
-        // 1.58 BPP, 34.01 PSNR
-        GolombM = 8,
-        GolombZM = 2,
-        InterQuality = 6,
-        IntraQuality = 8,
-        IntraRefreshColumns = 2,
-    };
 
     public static CodecPreset LowQuality = new()
     {
-        // 0.617 BPP, 29.42 PSNR
-        GolombM = 8,
-        GolombZM = 2,
+        GolombCoef = 8,
+        GolombCoefCount = 2,
+        GolombZeroRun = 1,
         InterQuality = 2,
         IntraQuality = 4,
         IntraRefreshColumns = 2,
+        MotionVecK = 4,
     };
-        
-    public static CodecPreset AssQuality = new()
-    {
-        // 0.290 BPP, 26.2 PSNR
-        GolombM = 8,
-        GolombZM = 4,
-        InterQuality = 1,
-        IntraQuality = 2,
-        IntraRefreshColumns = 2,
-    };
+    
 }

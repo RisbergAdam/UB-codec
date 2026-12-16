@@ -53,12 +53,7 @@ public class CodecConfig
         },
         DCT = new ButterflyTransform(),
         Sampler = new SubpixelSampler(),
-        Coder = new GolombRiceCoder()
-        {
-            GolombCoefCount = 4,
-            GolombCoef = 4,
-            GolombZeroRun = 2,
-        },
+        Coder = new GolombRiceCoder(),
         LogLevel = LogLevel.Off,
     };
 }

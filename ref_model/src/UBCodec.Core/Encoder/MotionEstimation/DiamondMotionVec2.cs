@@ -26,7 +26,7 @@ public class DiamondMotionVec2 : IMotionEstimator
     };
 
     // Tunables for the fast path.
-    private const int Lambda = 4;             // rate-distortion weight for MV bits
+    public int Lambda { get; set; } = 32;             // rate-distortion weight for MV bits
     private const double ZeroThreshold = 1.0;  // mean-abs-diff below which zero-MV is chosen
     private const double GoodThreshold = 2.0;  // mean-abs-diff below which the best predictor is accepted
 
@@ -162,7 +162,7 @@ public class DiamondMotionVec2 : IMotionEstimator
     /// <summary>
     /// Rate-distortion cost of a candidate: SAD plus lambda times the MV bit count.
     /// </summary>
-    private static long Cost(long sad, int mvx, int mvy) =>
+    private long Cost(long sad, int mvx, int mvy) =>
         sad + (long)Lambda * (MvBits(mvx) + MvBits(mvy));
 
     /// <summary>
