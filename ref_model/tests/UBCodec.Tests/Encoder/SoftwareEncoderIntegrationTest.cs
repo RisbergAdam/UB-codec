@@ -17,6 +17,8 @@ class EncodeResult
     public decimal BPP { get; set; }
 }
 
+record BenchmarkInput(string File, double DurationSeconds);
+
 interface IBenchmarkEncoder
 {
     public string Name { get; }
@@ -149,7 +151,7 @@ class FfmpegBenchmark(string name, string codecArgs) : IBenchmarkEncoder
 public class SoftwareEncoderIntegrationTest : IntegrationTest
 {
     [Test]
-    public async Task VideoTest()
+    public async Task CodecComparison()
     {
         TestContext.Progress.WriteLine($"===== TEST =====");
         
@@ -238,7 +240,6 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
         var sb = new StringBuilder();
         sb.AppendLine("name,bpp,psnr,ssim");
         
-        var format = (decimal d) => d.ToString("0.######", CultureInfo.InvariantCulture);
         
         foreach (var encoder in SUT)
         {
@@ -248,10 +249,10 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
                 var videoStats = await comparator.Analyze(encodeResult.VideoPath);
                 sb
                     .Append(encoder.Name).Append(',')
-                    .Append(format(encodeResult.BPP)).Append(',')
-                    .Append(format(videoStats.PSNR)).Append(',')
-                    .Append(format(videoStats.SSIM)).AppendLine();
-                await File.WriteAllTextAsync(Path.Join(_root, "report.csv"), sb.ToString());
+                    .Append(Format(encodeResult.BPP)).Append(',')
+                    .Append(Format(videoStats.PSNR)).Append(',')
+                    .Append(Format(videoStats.SSIM)).AppendLine();
+                await File.WriteAllTextAsync(Path.Join(_root, "comparison_report.csv"), sb.ToString());
             } catch (Exception ex) {
                 TestContext.Progress.WriteLine($"Failed encoder: {encoder.Name}");
                 throw;
@@ -259,48 +260,52 @@ public class SoftwareEncoderIntegrationTest : IntegrationTest
         }
     }
 
-    async Task<string> RunVmaf(string refVideo, string encVideo)
-    {
-        var jsonPath = Path.Join(_artifacts, "vmaf.json");
-        await Ffmpeg.Run
-            .WithArguments([
-                "-y", "-i", encVideo, "-i", refVideo,
-                "-lavfi", $"libvmaf=log_path={jsonPath}:log_fmt=json:n_threads=4",
-                "-f", "null", "-"
-            ])
-            .WithValidation(CommandResultValidation.None)
-            .RunLogAsync();
-        
-        
-        
-        return jsonPath;
-    }
+    private static string Format(decimal value) => value.ToString("0.######", CultureInfo.InvariantCulture);
 
-    void PrintVmafSummary(string jsonPath)
+    [Test]
+    public async Task Benchmark()
     {
-        TestContext.Out.WriteLine($"- VMAF report: {jsonPath}");
-        if (!File.Exists(jsonPath)) return;
-        var json = File.ReadAllText(jsonPath);
-        using var doc = System.Text.Json.JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        if (root.TryGetProperty("pooled_metrics", out var metrics) &&
-            metrics.TryGetProperty("vmaf", out var vmaf))
-        {
-            var harmonic = vmaf.GetProperty("harmonic_mean").GetDouble();
-            TestContext.Out.WriteLine($"- VMAF harmonic mean: {harmonic:F2}");
-        }
+        BenchmarkInput[] inputs = [
+            new("skiing_720p_60.mp4", 4),
+            new("drone3_720p_60.mp4", 4),
+            new("drone9_720p_60.mp4", 4),
+            new("drone10_720p_60.mp4", 4),
+        ];
 
-        if (root.TryGetProperty("frames", out var frames))
+        var config = CodecPreset.LowQuality.Apply(CodecConfig.DefaultConfig());
+
+        var sb = new StringBuilder();
+        sb.AppendLine("video,frames,bpp,psnr,ssim");
+
+        foreach (var input in inputs)
         {
-            double sum = 0;
-            int count = 0;
-            foreach (var f in frames.EnumerateArray())
-            {
-                if (count++ == 0) continue; // skip frame 0
-                sum += f.GetProperty("metrics").GetProperty("vmaf").GetDouble();
-            }
-            var mean = sum / (count - 1);
-            TestContext.Out.WriteLine($"- VMAF arithmetic mean: {mean:F2}");
+            var name = Path.GetFileNameWithoutExtension(input.File);
+            var outputFolder = Path.Join(_artifacts, name);
+
+            var frameFiles = await Ffmpeg.SplitVideo(filters => filters
+                .WithInput(Path.Join(_root, "resources", input.File))
+                .WithOutputFolder(outputFolder)
+                .MaxFrames((int)Math.Round(input.DurationSeconds * 60))
+                .Scale("0.5")
+                .BlockAlign(config.BlockSize));
+
+            var referenceVideo = Path.Join(outputFolder, "reference.mp4");
+            await Ffmpeg.StitchVideo(Path.Join(outputFolder, "frame_%04d.png"), referenceVideo);
+
+            TestContext.Progress.WriteLine($"Benchmarking {name} ({frameFiles.Length} frames)");
+
+            var encoder = new UBBenchmark(new VideoEncoder(config));
+            var encodeResult = await encoder.Encode(frameFiles);
+            var videoStats = await new VideoComparator(referenceVideo).Analyze(encodeResult.VideoPath);
+
+            sb
+                .Append(name).Append(',')
+                .Append(frameFiles.Length).Append(',')
+                .Append(Format(encodeResult.BPP)).Append(',')
+                .Append(Format(videoStats.PSNR)).Append(',')
+                .Append(Format(videoStats.SSIM)).AppendLine();
+            
+            await File.WriteAllTextAsync(Path.Join(_root, "benchmark_report.csv"), sb.ToString());
         }
     }
 }
