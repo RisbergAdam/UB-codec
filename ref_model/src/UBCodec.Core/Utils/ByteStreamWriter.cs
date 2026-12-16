@@ -23,6 +23,8 @@ public class ByteStreamWriter
         return this;
     }
 
+    public ByteStreamWriter WriteInt16(short v) => WriteUInt16(unchecked((ushort)v));
+
     public ByteStreamWriter WriteUInt32(uint v)
     {
         _list.Add((byte)((v >> 0) & 0xFF));

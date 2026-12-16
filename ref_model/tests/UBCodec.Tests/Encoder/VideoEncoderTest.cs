@@ -1,4 +1,3 @@
-using System.Drawing;
 using UBCodec.Core.Encoder;
 using UBCodec.Core.Utils;
 using UBCodec.Tests.Util;

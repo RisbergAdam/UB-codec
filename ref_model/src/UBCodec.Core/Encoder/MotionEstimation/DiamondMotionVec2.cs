@@ -36,7 +36,7 @@ public class DiamondMotionVec2 : IMotionEstimator
     private byte[,] _coarseTemplateBuf = new byte[0, 0];
     private const int DownsampleFactor = 4;
 
-    public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
+    public MotionVector Estimate(Span2D<byte> source, Span2D<byte> template)
     {
         using var _ = FlameRecorder.Scope("Estimate_Diamond");
 
@@ -50,7 +50,7 @@ public class DiamondMotionVec2 : IMotionEstimator
         // 1. Check Zero-MV first
         long zeroSad = Sad(source, template, zx, zy, long.MaxValue);
         if (zeroSad / (double)n <= ZeroThreshold)
-            return new EstimatedMotion { X = zx, Y = zy, Error = (float)zeroSad / n };
+            return new MotionVector { X = zx, Y = zy, Error = (float)zeroSad / n };
 
         long bestSad = zeroSad;
         int bestX = zx;
@@ -61,7 +61,7 @@ public class DiamondMotionVec2 : IMotionEstimator
                    ref bestSad, ref bestX, ref bestY);
 
         if (bestSad / (double)n <= GoodThreshold)
-            return new EstimatedMotion { X = bestX, Y = bestY, Error = (float)bestSad / n };
+            return new MotionVector { X = bestX, Y = bestY, Error = (float)bestSad / n };
 
         // 3. Coarse pass: Exhaustive search on 4x downsampled grid to find large motion basins.
         // Because both image size and search range shrink by 4x, a full search on the 4x
@@ -103,7 +103,7 @@ public class DiamondMotionVec2 : IMotionEstimator
                        ref bestSad, ref bestX, ref bestY);
         }
 
-        return new EstimatedMotion
+        return new MotionVector
         {
             X = bestX,
             Y = bestY,

@@ -5,7 +5,7 @@ namespace UBCodec.Core.Encoder.MotionEstimation;
 
 public class IntegerMotionVec : IMotionEstimator
 {
-    public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
+    public MotionVector Estimate(Span2D<byte> source, Span2D<byte> template)
     {
         // The buffers are byte[width, height] indexed [x, y] with x = first index.
         // Span2D maps span[a, b] == array[a, b], so the FIRST span index is x.
@@ -86,7 +86,7 @@ public class IntegerMotionVec : IMotionEstimator
             }
         }
 
-        return new EstimatedMotion {
+        return new MotionVector {
             X = xBest,
             Y = yBest,
             Error = (float)errorBest / n

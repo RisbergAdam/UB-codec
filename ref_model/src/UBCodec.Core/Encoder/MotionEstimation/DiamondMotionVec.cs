@@ -27,7 +27,7 @@ public class DiamondMotionVec : IMotionEstimator
         (-1,  0), ( 1,  0), ( 0, -1), ( 0,  1),
     };
 
-    public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
+    public MotionVector Estimate(Span2D<byte> source, Span2D<byte> template)
     {
         using var _ = FlameRecorder.Scope("Estimate_Diamond");
         
@@ -118,7 +118,7 @@ public class DiamondMotionVec : IMotionEstimator
             }
         }
 
-        return new EstimatedMotion {
+        return new MotionVector {
             X = xBest,
             Y = yBest,
             Error = (float)errorBest / n

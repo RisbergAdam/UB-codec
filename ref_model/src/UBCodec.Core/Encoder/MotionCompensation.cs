@@ -9,12 +9,12 @@ public class MotionCompensation
 {
     private readonly SubpixelSampler _sampler = new();
 
-    public float ComputeResidual(Span2D<byte> referenceRegion, Span2D<byte> targetBlock, EstimatedMotion motionOffset, Span2D<byte> output)
+    public float ComputeResidual(Span2D<byte> referenceRegion, Span2D<byte> targetBlock, MotionEstimation.MotionVector motionVectorOffset, Span2D<byte> output)
     {
         var blockSize = targetBlock.Width;
         
         var predictedBlock = _sampler
-            .Crop(referenceRegion, motionOffset.X, motionOffset.Y, blockSize)
+            .Crop(referenceRegion, motionVectorOffset.X, motionVectorOffset.Y, blockSize)
             .AsSpan2D();
 
         int vecSize = Vector256<byte>.Count;

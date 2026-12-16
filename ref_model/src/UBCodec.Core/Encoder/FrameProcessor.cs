@@ -1,4 +1,5 @@
 using System.Drawing;
+using UBCodec.Core.Encoder.MotionEstimation;
 using UBCodec.Core.Utils;
 
 namespace UBCodec.Core.Encoder;
@@ -10,15 +11,27 @@ public class FrameProcessor(CodecConfig config)
     public byte[] EncodeFrame(PlanarImage prev, PlanarImage curr, int frameSeq)
     {
         EncoderLog.Level = config.LogLevel;
+        
+        // TODO: derive a real base motion vector for the frame.
+        var baseMotion = new MotionVector
+        {
+            X = config.ReferenceBlockPadding,
+            Y = config.ReferenceBlockPadding,
+        };
+        
         var byteStream = new ByteStreamWriter();
         byteStream.WriteUInt16((ushort) frameSeq);
         byteStream.WriteUInt16((ushort) curr.Width);
         byteStream.WriteUInt16((ushort) curr.Height);
+        byteStream.WriteInt16((short) baseMotion.X);
+        byteStream.WriteInt16((short) baseMotion.Y);
         config.BitsCounter.Increment(byteStream.Count*8, new ()
         {
             FrameIndex = frameSeq,
             Category = BitsCategory.FrameHeader,
         });
+        
+        _core.BeginFrame(frameSeq, baseMotion);
         
         var bitlist = new BitList();
         
@@ -33,7 +46,7 @@ public class FrameProcessor(CodecConfig config)
                 config.BlockSize,
                 config.BlockSize);
             _core.LoadBlock(prev, curr, region);
-            _core.Encode(bitlist, frameSeq);
+            _core.Encode(bitlist);
         }
 
         byteStream.WriteBitArray(bitlist.GetArray());
@@ -50,18 +63,25 @@ public class FrameProcessor(CodecConfig config)
         return bytes;
     }
 
-    public (int, int, int) DecodeHeader(ByteStreamReader byteStream)
+    public (int frameSeq, int width, int height, MotionVector baseMotion) DecodeHeader(ByteStreamReader byteStream)
     {
         var frameSeq = (int) byteStream.ReadUInt16();
         var width = (int) byteStream.ReadUInt16();
         var height = (int) byteStream.ReadUInt16();
-        return (frameSeq, width, height);
+        var baseMotion = new MotionVector
+        {
+            X = byteStream.ReadInt16(),
+            Y = byteStream.ReadInt16()
+        };
+        return (frameSeq, width, height, baseMotion);
     }
 
     public void DecodeFrame(PlanarImage prev, PlanarImage curr, byte[] encoded)
     {
         var byteStream = new ByteStreamReader(encoded);
-        var (frameSeq, width, height) = DecodeHeader(byteStream);
+        var (frameSeq, width, height, baseMotion) = DecodeHeader(byteStream);
+        
+        _core.BeginFrame(frameSeq, baseMotion);
         
         var bits = BitList.FromArray(byteStream.ReadBitArray());
         
@@ -77,7 +97,7 @@ public class FrameProcessor(CodecConfig config)
                 Width = config.BlockSize,
                 Height = config.BlockSize
             };
-            _core.Decode(bits, prev, curr, frameSeq);   
+            _core.Decode(bits, prev, curr);   
         }
     }
 }

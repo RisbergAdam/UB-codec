@@ -20,6 +20,8 @@ public class ByteStreamReader(byte[] _array)
         return (ushort) value;
     }
 
+    public short ReadInt16() => unchecked((short)ReadUInt16());
+
     public uint ReadUInt32()
     {
         var value = _array[_ix] | (_array[_ix + 1] << 8) | (_array[_ix + 2] << 16) | (_array[_ix + 3] << 24);

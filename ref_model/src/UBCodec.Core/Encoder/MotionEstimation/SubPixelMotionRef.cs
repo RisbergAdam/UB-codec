@@ -13,7 +13,7 @@ public class SubPixelMotionRef : IMotionEstimator
 
     private const int SearchSteps = 4;
 
-    public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
+    public MotionVector Estimate(Span2D<byte> source, Span2D<byte> template)
     {
         using var _ = FlameRecorder.Scope("Estimate_SubPixel_Ref");
 
@@ -54,7 +54,7 @@ public class SubPixelMotionRef : IMotionEstimator
             }
         }
 
-        return new EstimatedMotion
+        return new MotionVector
         {
             X = bestX,
             Y = bestY,

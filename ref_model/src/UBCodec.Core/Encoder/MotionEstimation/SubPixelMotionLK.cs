@@ -7,7 +7,7 @@ public class SubPixelMotionLK : IMotionEstimator
 {
     public IMotionEstimator IntegerEstimator { get; set; }
     
-    public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
+    public MotionVector Estimate(Span2D<byte> source, Span2D<byte> template)
     {
         using var _ = FlameRecorder.Scope("Estimate_SubPixel");
         
@@ -73,7 +73,7 @@ public class SubPixelMotionLK : IMotionEstimator
         float quarterPelX = MathF.Round(deltaX * 4.0f) / 4.0f;
         float quarterPelY = MathF.Round(deltaY * 4.0f) / 4.0f;
         
-        var em = new EstimatedMotion
+        var em = new MotionVector
         {
             X = Math.Clamp(intEstimate.X + quarterPelX, 0, source.Width - template.Width),
             Y = Math.Clamp(intEstimate.Y + quarterPelY, 0, source.Height - template.Height),

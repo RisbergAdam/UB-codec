@@ -41,10 +41,9 @@ public class CodecPreset
         GolombCoef = 8,
         GolombCoefCount = 2,
         GolombZeroRun = 1,
+        MotionVecK = 4,
         InterQuality = 2,
         IntraQuality = 4,
         IntraRefreshColumns = 2,
-        MotionVecK = 4,
     };
-    
 }

@@ -4,7 +4,7 @@ namespace UBCodec.Core.Encoder.MotionEstimation;
 
 public class IntegerMotionRef : IMotionEstimator
 {
-    public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
+    public MotionVector Estimate(Span2D<byte> source, Span2D<byte> template)
     {
         var padding = source.Height - template.Height;
         var templateSize = template.Height;
@@ -33,7 +33,7 @@ public class IntegerMotionRef : IMotionEstimator
             }
         }
 
-        return new EstimatedMotion {
+        return new MotionVector {
             X = xBest,
             Y = yBest,
             Error = (float)errorBest / n
