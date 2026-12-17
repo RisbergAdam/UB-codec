@@ -43,8 +43,16 @@ public class FrameProcessor(CodecConfig config)
                 var result = _core.Encode(blockBits);
                 mvList.Add(result.MotionVector);
             }
-
+            
+            config.MVCounter.SetLabelMapper(l => l with { FrameIndex = frameSeq });
+            byteStream.GetSegmentBytes();
             config.MVCoder.Encode(config, mvList.ToArray(), byteStream);
+            config.BitsCounter.Increment(byteStream.GetSegmentBytes()*8, new ()
+            {
+                Category = BitsCategory.MV,
+                FrameIndex = frameSeq,
+            });
+            
             byteStream.WriteBitArray(blockBits.GetArray());
         }
         
@@ -80,7 +88,7 @@ public class FrameProcessor(CodecConfig config)
         var yBlocks = height / config.BlockSize;
         for (var yBlock = 0; yBlock < yBlocks; yBlock++)
         {
-            var mvList = config.MVCoder.Decode(byteStream, xBlocks);
+            var mvList = config.MVCoder.Decode(config, byteStream, xBlocks);
             var blockBits = BitList.FromArray(byteStream.ReadBitArray());
             
             for (var xBlock = 0; xBlock < xBlocks; xBlock++)

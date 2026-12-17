@@ -5,10 +5,19 @@ namespace UBCodec.Core.Utils;
 public class ByteStreamWriter
 {
     private List<Byte> _list = new();
+    
+    private int _bytesSegment = 0;
 
     public byte[] GetArray() => _list.ToArray();
     
     public int Count => _list.Count;
+    
+    public int GetSegmentBytes()
+    {
+        var count = Count - _bytesSegment;
+        _bytesSegment = Count;
+        return count;
+    }
     
     public ByteStreamWriter WriteUInt8(byte v)
     {
