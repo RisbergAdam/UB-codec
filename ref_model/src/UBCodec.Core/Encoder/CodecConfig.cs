@@ -1,3 +1,4 @@
+using UBCodec.Core.Encoder.BitCoding;
 using UBCodec.Core.Encoder.ImageTransform;
 using UBCodec.Core.Encoder.MotionEstimation;
 using UBCodec.Core.Encoder.Sampling;
@@ -28,6 +29,8 @@ public class CodecConfig
     public ISampler Sampler { get; set; }
     
     public ICoder Coder { get; set; }
+
+    public MVCoder MVCoder { get; set; } = new();
     
     public bool EstimateMotion { get;  set; } = true;
 

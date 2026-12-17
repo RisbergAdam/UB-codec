@@ -43,7 +43,7 @@ public class VideoEncoder(CodecConfig config)
     public PlanarImage Decode(byte[] packet)
     {
         var reader = new ByteStreamReader(packet);
-        var (_, width, height, _) = _processor.DecodeHeader(reader);
+        var (_, width, height) = _processor.DecodeHeader(reader);
         EnsureBuffers(width, height);
 
         using (FlameRecorder.Scope("decode_frame"))

@@ -1,4 +1,5 @@
 using UBCodec.Core.Encoder;
+using UBCodec.Core.Encoder.BitCoding;
 using UBCodec.Core.Encoder.ImageTransform;
 using UBCodec.Core.Utils;
 using static UBCodec.Core.Utils.EncoderLog;

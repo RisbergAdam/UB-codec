@@ -1,9 +1,7 @@
-using System;
-using System.Collections.Generic;
 using UBCodec.Core.Utils;
 using static UBCodec.Core.Utils.EncoderLog;
 
-namespace UBCodec.Core.Encoder;
+namespace UBCodec.Core.Encoder.BitCoding;
 
 public class GeminiRiceCoder : ICoder
 {

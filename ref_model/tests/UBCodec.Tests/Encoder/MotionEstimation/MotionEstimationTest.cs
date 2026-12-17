@@ -84,10 +84,10 @@ public class MotionEstimationTest : IntegrationTest
             
             var targetBlock = sampler.Crop(currFrame, searchX + searchPadding, searchY + searchPadding, blockSize);
             
-            var mRef = motionRef.Estimate(referenceRegion.LBuffer, targetBlock.LBuffer);
+            var mRef = motionRef.Estimate(referenceRegion.LBuffer, targetBlock.LBuffer).Motion;
             var mRefSAD = MC.ComputeResidual(referenceRegion.LBuffer, targetBlock.LBuffer, mRef, tmp);
             
-            var mTest = motionTest.Estimate(referenceRegion.LBuffer, targetBlock.LBuffer);
+            var mTest = motionTest.Estimate(referenceRegion.LBuffer, targetBlock.LBuffer).Motion;
             var mTestSAD = MC.ComputeResidual(referenceRegion.LBuffer, targetBlock.LBuffer, mTest, tmp);
             
             refSADs.Add(mRefSAD);
@@ -144,13 +144,13 @@ public class MotionEstimationTest : IntegrationTest
         var vecEstimate = new DiamondMotionVec2().Estimate(source, template);
 
         // Exhaustive ref finds the exact offset (SAD = 0 there).
-        Assert.That(refEstimate.X, Is.EqualTo(offX));
-        Assert.That(refEstimate.Y, Is.EqualTo(offY));
+        Assert.That(refEstimate.Motion.X, Is.EqualTo(offX));
+        Assert.That(refEstimate.Motion.Y, Is.EqualTo(offY));
 
         // On a unimodal surface the greedy diamond should descend to the same
         // unique, zero-error optimum.
-        Assert.That(vecEstimate.X, Is.EqualTo(offX).Within(1));
-        Assert.That(vecEstimate.Y, Is.EqualTo(offY).Within(1));
+        Assert.That(vecEstimate.Motion.X, Is.EqualTo(offX).Within(1));
+        Assert.That(vecEstimate.Motion.Y, Is.EqualTo(offY).Within(1));
         Assert.That(vecEstimate.Error, Is.LessThanOrEqualTo(refEstimate.Error + 0.001f));
     }
 

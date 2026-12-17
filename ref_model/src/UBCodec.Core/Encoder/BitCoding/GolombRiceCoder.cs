@@ -1,7 +1,8 @@
-namespace UBCodec.Core.Encoder;
-
 using UBCodec.Core.Utils;
-using static UBCodec.Core.Utils.EncoderLog;
+
+namespace UBCodec.Core.Encoder.BitCoding;
+
+using static EncoderLog;
 
 public class GolombRiceCoder : ICoder
 {

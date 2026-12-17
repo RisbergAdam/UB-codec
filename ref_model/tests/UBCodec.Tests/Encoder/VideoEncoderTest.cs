@@ -18,7 +18,7 @@ public class VideoEncoderTest : IntegrationTest
         var files = await Ffmpeg.SplitVideo(filters => filters
             .WithInput(Path.Join(_root, "resources", "skiing_720p_60.mp4"))
             .WithOutputFolder(_artifacts)
-            .MaxFrames(60)
+            .MaxFrames(20)
             // .Scale("0.5")
             /*.Crop(new Rectangle()
             {

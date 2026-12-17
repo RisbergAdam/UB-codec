@@ -13,11 +13,13 @@ public class SubPixelMotionRef : IMotionEstimator
 
     private const int SearchSteps = 4;
 
-    public MotionVector Estimate(Span2D<byte> source, Span2D<byte> template)
+    public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
     {
         using var _ = FlameRecorder.Scope("Estimate_SubPixel_Ref");
 
         var intEstimate = IntegerEstimator.Estimate(source, template);
+
+        var intMotion = intEstimate.Motion.ScaleTo(0);
 
         int size = template.Height;
         int sourceWidth = source.Width;
@@ -25,15 +27,15 @@ public class SubPixelMotionRef : IMotionEstimator
         
         byte[,] sourceArray = source.ToArray();
 
-        float bestX = intEstimate.X;
-        float bestY = intEstimate.Y;
+        float bestX = intMotion.X;
+        float bestY = intMotion.Y;
         float bestError = float.MaxValue;
         
         for (int dy = -SearchSteps; dy <= SearchSteps; dy++)
         for (int dx = -SearchSteps; dx <= SearchSteps; dx++)
         {
-            float candidateX = intEstimate.X + (dx * 0.25f);
-            float candidateY = intEstimate.Y + (dy * 0.25f);
+            float candidateX = intMotion.X + (dx * 0.25f);
+            float candidateY = intMotion.Y + (dy * 0.25f);
             
             if (candidateX < 0 || candidateY < 0 ||
                 candidateX + size > sourceWidth ||
@@ -53,11 +55,9 @@ public class SubPixelMotionRef : IMotionEstimator
                 bestY = candidateY;
             }
         }
-
-        return new MotionVector
-        {
-            X = bestX,
-            Y = bestY,
+        
+        return new EstimatedMotion {
+            Motion = MotionVector.FromSampleOffset(bestX, bestY),
             Error = bestError
         };
     }

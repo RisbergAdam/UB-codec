@@ -7,11 +7,13 @@ public class SubPixelMotionLK : IMotionEstimator
 {
     public IMotionEstimator IntegerEstimator { get; set; }
     
-    public MotionVector Estimate(Span2D<byte> source, Span2D<byte> template)
+    public EstimatedMotion Estimate(Span2D<byte> source, Span2D<byte> template)
     {
         using var _ = FlameRecorder.Scope("Estimate_SubPixel");
         
         var intEstimate = IntegerEstimator.Estimate(source, template);
+
+        var intMotion = intEstimate.Motion.ScaleTo(0);
 
         if (intEstimate.Error <= 3f) return intEstimate;
         
@@ -28,7 +30,7 @@ public class SubPixelMotionLK : IMotionEstimator
             var x1 = 1 + x; var y1 = 1 + y;
             Ix[x, y] = (template[x1 - 1, y1] - template[x1 + 1, y1])/2;
             Iy[x, y] = (template[x1, y1 - 1] - template[x1, y1 + 1])/2;
-            It[x, y] = template[x1, y1] - source[x1 + (int) intEstimate.X, y1 + (int) intEstimate.Y];
+            It[x, y] = template[x1, y1] - source[x1 + intMotion.X, y1 + intMotion.Y];
         }
         
         // accumulate gradients
@@ -69,17 +71,21 @@ public class SubPixelMotionLK : IMotionEstimator
         // 5. Clamp the result: fractional offset from integer match should be within [-1.0, +1.0]
         deltaX = Math.Clamp(deltaX, -1.0f, 1.0f);
         deltaY = Math.Clamp(deltaY, -1.0f, 1.0f);
-        
-        float quarterPelX = MathF.Round(deltaX * 4.0f) / 4.0f;
-        float quarterPelY = MathF.Round(deltaY * 4.0f) / 4.0f;
-        
-        var em = new MotionVector
+
+        return new EstimatedMotion
         {
-            X = Math.Clamp(intEstimate.X + quarterPelX, 0, source.Width - template.Width),
-            Y = Math.Clamp(intEstimate.Y + quarterPelY, 0, source.Height - template.Height),
-            Error =  intEstimate.Error,
+            Motion = MotionVector.FromSampleOffset(intMotion.X + deltaX, intMotion.Y + deltaY, 2),
+            Error = intEstimate.Error
         };
 
-        return em;
+        /*float quarterPelX = MathF.Round(deltaX * 4.0f) / 4.0f;
+        float quarterPelY = MathF.Round(deltaY * 4.0f) / 4.0f;
+
+        return new EstimatedMotion {
+            Motion = MotionVector.FromSampleOffset(
+                Math.Clamp(intEstimate.Motion.X + quarterPelX, 0, source.Width - template.Width),
+                Math.Clamp(intEstimate.Motion.Y + quarterPelY, 0, source.Height - template.Height)),
+            Error = intEstimate.Error
+        };*/
     }
 }

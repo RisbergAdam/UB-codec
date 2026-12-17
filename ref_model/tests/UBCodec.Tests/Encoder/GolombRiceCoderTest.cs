@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using UBCodec.Core.Encoder;
+using UBCodec.Core.Encoder.BitCoding;
 using UBCodec.Core.Utils;
 
 namespace UBCodec.Tests.Encoder;
