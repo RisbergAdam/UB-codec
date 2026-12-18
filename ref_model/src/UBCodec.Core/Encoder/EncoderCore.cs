@@ -224,8 +224,6 @@ public class EncoderCore(CodecConfig config)
             BlockY = Region.Y,
         };
         
-        config.BitsCounter.Increment(bitlist.GetSegmentBits(), counterLabel.WithCategory(BitsCategory.MV));
-        
         // Y-channel
         config.BlockCounter.SetLabelMapper(label =>
             label with

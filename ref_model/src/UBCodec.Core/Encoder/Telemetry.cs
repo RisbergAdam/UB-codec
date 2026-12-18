@@ -5,7 +5,8 @@ namespace UBCodec.Core.Encoder;
 public enum BitsCategory
 {
     None, FrameHeader,
-    MV, Luma, Chroma1, Chroma2, BlockOverhead
+    Luma, Chroma1, Chroma2, BlockOverhead,
+    MVVectors,
 }
 
 public readonly record struct BitsLabels(

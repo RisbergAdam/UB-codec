@@ -29,6 +29,7 @@ public class FrameProcessor(CodecConfig config)
         
         for (var yBlock = 0; yBlock < yBlocks; yBlock++)
         {
+            var output = new BitList();
             var blockBits = new BitList();
             var mvList = new List<MotionVector>();
             
@@ -45,15 +46,11 @@ public class FrameProcessor(CodecConfig config)
             }
             
             config.MVCounter.SetLabelMapper(l => l with { FrameIndex = frameSeq });
-            byteStream.GetSegmentBytes();
-            config.MVCoder.Encode(config, mvList.ToArray(), byteStream);
-            config.BitsCounter.Increment(byteStream.GetSegmentBytes()*8, new ()
-            {
-                Category = BitsCategory.MV,
-                FrameIndex = frameSeq,
-            });
+            config.BitsCounter.SetLabelMapper(l => l with { FrameIndex = frameSeq });
             
-            byteStream.WriteBitArray(blockBits.GetArray());
+            config.MVCoder.Encode(config, mvList.ToArray(), output);
+            output.AddBits(blockBits.GetArray());
+            byteStream.WriteBitArray(output.GetArray());
         }
         
         config.BitsCounter.Increment(2, new ()
@@ -88,8 +85,8 @@ public class FrameProcessor(CodecConfig config)
         var yBlocks = height / config.BlockSize;
         for (var yBlock = 0; yBlock < yBlocks; yBlock++)
         {
-            var mvList = config.MVCoder.Decode(config, byteStream, xBlocks);
-            var blockBits = BitList.FromArray(byteStream.ReadBitArray());
+            var bits = BitList.FromArray(byteStream.ReadBitArray());
+            var mvList = config.MVCoder.Decode(config, bits, xBlocks);
             
             for (var xBlock = 0; xBlock < xBlocks; xBlock++)
             {
@@ -101,7 +98,7 @@ public class FrameProcessor(CodecConfig config)
                     Height = config.BlockSize
                 };
                 _core.LoadBlock(prev, curr, region);
-                _core.Decode(blockBits, mvList[xBlock]);
+                _core.Decode(bits, mvList[xBlock]);
                 _core.StoreBlock(curr);
             }
         }

@@ -76,7 +76,7 @@ public class ParameterTuningTest : IntegrationTest
     public async Task ParameterSweep()
     {
         var frameFiles = await Ffmpeg.SplitVideo(filters => filters
-            .WithInput(Path.Join(_root, "resources", "drone3_720p_60.mp4"))
+            .WithInput(Path.Join(_root, "resources", "drone10_720p_60.mp4"))
             .WithOutputFolder(_artifacts)
             .MaxFrames(60*4)
             .Scale("0.5")
@@ -88,7 +88,7 @@ public class ParameterTuningTest : IntegrationTest
         // var sweeper = new GolombCoefCountSweeper([1, 2, 4, 8]);
         // var sweeper = new GolombZeroRunSweeper([1, 2, 4, 8]);
 
-        var sweeper = new MotionVecKSweeper([1, 2, 4, 8]);
+        var sweeper = new MotionVecKSweeper([1, 2, 3, 4, 5, 8]);
         // var sweeper = new DiamondSearchLambdaSweeper([4, 8, 16, 32, 64, 128]);
         
         sb.AppendLine($"{sweeper.ParameterName},bpp,psnr");

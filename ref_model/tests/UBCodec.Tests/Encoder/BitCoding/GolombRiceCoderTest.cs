@@ -4,7 +4,7 @@ using UBCodec.Core.Encoder;
 using UBCodec.Core.Encoder.BitCoding;
 using UBCodec.Core.Utils;
 
-namespace UBCodec.Tests.Encoder;
+namespace UBCodec.Tests.Encoder.BitCoding;
 
 public class GolombRiceCoderTest
 {

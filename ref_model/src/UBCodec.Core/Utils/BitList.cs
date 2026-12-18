@@ -91,6 +91,29 @@ public class BitList
         WriteUGR(mapped, K);
     }
     
+    /**
+     * Write unsigned exponential-Golomb
+     */
+    public void WriteUEG(int value)
+    {
+        int shifted = value + 1;
+        int numBits = 31 - int.LeadingZeroCount(shifted);
+
+        for (int i = 0; i < numBits; i++) AddBit(0);
+        for (int i = numBits; i >= 0; i--)
+            AddBit((shifted >> i) & 1);
+    }
+
+    /**
+     * Write signed exponential-Golomb
+     * Mapping: 0→0, 1→1, −1→2, 2→3, −2→4, …
+     */
+    public void WriteEG(int value)
+    {
+        int mapped = value <= 0 ? -2 * value : 2 * value - 1;
+        WriteUEG(mapped);
+    }
+
     // read api
 
     public int ReadBit()
@@ -123,6 +146,25 @@ public class BitList
             return mapped >> 1;
         else
             return -((mapped + 1) >> 1);
+    }
+
+    public int ReadUEG()
+    {
+        int numBits = 0;
+        while (ReadBit() == 0)
+            numBits++;
+
+        int shifted = 1;
+        for (int i = 0; i < numBits; i++)
+            shifted = (shifted << 1) | ReadBit();
+
+        return shifted - 1;
+    }
+
+    public int ReadEG()
+    {
+        int mapped = ReadUEG();
+        return (mapped & 1) == 0 ? -(mapped >> 1) : (mapped + 1) >> 1;
     }
 
     private void _EnsureCapacity(int count)
